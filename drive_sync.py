@@ -2,21 +2,23 @@ import io
 import os
 import threading
 from datetime import datetime
+from dotenv import load_dotenv
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 
+load_dotenv()
+
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 
 ROOT_FOLDER_NAME = "COISINHA-HUB"
 LOGS_FOLDER_NAME = "logs-e-entregas"
-HANDOFFS_FOLDER_NAME = "handoffs"
 LOG_FILENAME = "Coisinha_Log.txt"
 
 _drive_lock = threading.Lock()
-_cached_log_file_id = None
+_cached_log_file_id = os.getenv("DRIVE_LOG_FILE_ID", "").strip() or None
 
 
 def _escapar_query(valor: str) -> str:
@@ -52,10 +54,7 @@ def _encontrar_ou_criar_pasta(service, nome: str, parent_id: str | None = None) 
         "mimeType='application/vnd.google-apps.folder'",
         "trashed=false",
     ]
-    if parent_id:
-        partes.append(f"'{parent_id}' in parents")
-    else:
-        partes.append("'root' in parents")
+    partes.append(f"'{parent_id}' in parents" if parent_id else "'root' in parents")
 
     query = " and ".join(partes)
     res = (
@@ -67,10 +66,7 @@ def _encontrar_ou_criar_pasta(service, nome: str, parent_id: str | None = None) 
     if files:
         return files[0]["id"]
 
-    meta = {
-        "name": nome,
-        "mimeType": "application/vnd.google-apps.folder",
-    }
+    meta = {"name": nome, "mimeType": "application/vnd.google-apps.folder"}
     if parent_id:
         meta["parents"] = [parent_id]
 
@@ -78,21 +74,16 @@ def _encontrar_ou_criar_pasta(service, nome: str, parent_id: str | None = None) 
     return created["id"]
 
 
-def _obter_pasta_logs(service) -> str:
-    hub_id = _encontrar_ou_criar_pasta(service, ROOT_FOLDER_NAME, parent_id=None)
-    return _encontrar_ou_criar_pasta(service, LOGS_FOLDER_NAME, parent_id=hub_id)
-
-
 def _encontrar_ou_criar_log(service) -> str:
     global _cached_log_file_id
     if _cached_log_file_id:
         return _cached_log_file_id
 
-    folder_id = _obter_pasta_logs(service)
+    hub_id = _encontrar_ou_criar_pasta(service, ROOT_FOLDER_NAME, parent_id=None)
+    folder_id = _encontrar_ou_criar_pasta(service, LOGS_FOLDER_NAME, parent_id=hub_id)
+
     nome_esc = _escapar_query(LOG_FILENAME)
-    query = (
-        f"name='{nome_esc}' and '{folder_id}' in parents and trashed=false"
-    )
+    query = f"name='{nome_esc}' and '{folder_id}' in parents and trashed=false"
     res = (
         service.files()
         .list(q=query, spaces="drive", fields="files(id, name)")
@@ -134,8 +125,11 @@ def registar_na_drive(texto: str):
             while not done:
                 _, done = downloader.next_chunk()
             atual = buf.getvalue().decode("utf-8", errors="replace")
-        except Exception:
-            # Se o ficheiro em cache foi apagado/movido, força nova resolução uma vez
+        except Exception as e:
+            if os.getenv("DRIVE_LOG_FILE_ID", "").strip():
+                raise RuntimeError(
+                    f"Falha ao aceder ao DRIVE_LOG_FILE_ID ({file_id}): {e}"
+                ) from e
             _cached_log_file_id = None
             file_id = _encontrar_ou_criar_log(service)
             req = service.files().get_media(fileId=file_id)
@@ -155,8 +149,8 @@ def registar_na_drive(texto: str):
             resumable=False,
         )
         service.files().update(fileId=file_id, media_body=media).execute()
-        print(f"[Drive] Guardado em {ROOT_FOLDER_NAME}/{LOGS_FOLDER_NAME}/{LOG_FILENAME}")
+        print(f"[Drive] Guardado em {LOG_FILENAME} (id={file_id})")
 
 
 if __name__ == "__main__":
-    registar_na_drive("Teste de ligação no caminho oficial da Drive.")
+    registar_na_drive("Teste com ID fixo no .env.")
