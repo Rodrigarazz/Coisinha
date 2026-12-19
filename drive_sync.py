@@ -149,7 +149,8 @@ def registar_na_drive(texto: str):
             resumable=False,
         )
         service.files().update(fileId=file_id, media_body=media).execute()
-        print(f"[Drive] Guardado em {LOG_FILENAME} (id={file_id})")
+        if os.getenv("DRIVE_DEBUG"):
+            print(f"[Drive] Guardado em {LOG_FILENAME} (id={file_id})")
 
 
 if __name__ == "__main__":
