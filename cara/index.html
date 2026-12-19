@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt"><head><meta charset="utf-8"><title>Coisinha</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--fade:.35s;--bounce:cubic-bezier(.34,1.56,.64,1)}
+html,body{margin:0;height:100%;background:#0f0d0c;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:800px;height:480px;overflow:hidden;background:#1b1714;
+ transform:translate(-50%,-50%) scale(var(--s,1))}
+.cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity var(--fade) ease}
+.cam.on{opacity:1}
+#pers{position:absolute;inset:0;transform-origin:50% 90%}
+#pers.pop{animation:pop .45s var(--bounce)}
+@keyframes pop{0%{transform:scale(.985)}60%{transform:scale(1.015)}100%{transform:scale(1)}}
+#dbg{position:fixed;left:6px;bottom:6px;display:none;gap:4px;flex-wrap:wrap;max-width:92vw}
+#dbg.on{display:flex}
+#dbg button{font:12px sans-serif;padding:4px 8px;border-radius:6px;border:0;background:#ffffff33;color:#fff;cursor:pointer}
+@media (prefers-reduced-motion:reduce){:root{--fade:.01s}#pers.pop{animation:none}}
+</style></head><body>
+<div id="stage">
+ <img class="cam on" id="qdia" alt=""><img class="cam" id="qnoite" alt="">
+ <img class="cam on" id="sec" alt="">
+ <div id="pers"></div>
+</div>
+<div id="dbg"></div>
+<script>
+// estado (vindo do Coisinha) -> cara. 'falar' alterna as bocas.
+const ESTADOS={normal:'normal',ouvir:'ouvir',pensa:'pensa',ver:'foco',foco:'foco',erro:'preocupado',
+ feito:'orgulho',dormir:'fechado',musica:'musica',alerta:'surpresa',confuso:'confuso',falar:'*'};
+const NOMES=['normal','fechado','meia','aberta','o','sorriso','pensa','ouvir','foco','surpresa',
+ 'preocupado','musica','confuso','oculos','orgulho','bocejo','pisca'];
+const FALA=['meia','aberta','meia','o','meia','normal'];   // 'o' só entra quando existir
+const BLINK_EM=new Set(['normal','ouvir']);
+const $=id=>document.getElementById(id);
+const carregar=s=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=s});
+let imgs={},atual='',estado='normal',servidor='',talk=null,cena=false;
+
+function mostrar(n){
+  if(!imgs[n])n='normal'; if(n===atual)return;
+  if(imgs[atual])imgs[atual].classList.remove('on');
+  imgs[n].classList.add('on'); atual=n;
+}
+function aplicar(e){
+  estado=e; clearInterval(talk); talk=null;
+  const p=$('pers'); p.classList.remove('pop'); void p.offsetWidth; p.classList.add('pop');
+  if(e==='falar'){
+    const seq=FALA.filter(n=>imgs[n]); let k=0;
+    talk=setInterval(()=>mostrar(seq[k++%seq.length]),120);
+  } else mostrar(ESTADOS[e]||'normal');
+}
+function piscar(){
+  setTimeout(()=>{
+    if(BLINK_EM.has(estado)&&imgs.fechado){
+      const e=estado; mostrar('fechado');
+      setTimeout(()=>{if(estado===e)mostrar(ESTADOS[e])},130);
+    }
+    piscar();
+  },2500+Math.random()*3500);
+}
+async function ciclo(){
+  try{
+    const d=await (await fetch('estado',{cache:'no-store'})).json();
+    if(d.estado!==servidor){servidor=d.estado;aplicar(d.estado)}
+    if(cena)$('qnoite').classList.toggle('on',d.tema==='noite');
+  }catch(e){}
+  setTimeout(ciclo,250);
+}
+function ajustar(){$('stage').style.setProperty('--s',Math.min(innerWidth/800,innerHeight/480))}
+async function iniciar(){
+  ajustar(); addEventListener('resize',ajustar);
+  // modo cena: só liga quando as 3 camadas definitivas existirem
+  const [qd,qn,sc,pe]=await Promise.all(['layers/quarto_dia.png','layers/quarto_noite.png',
+    'layers/secretaria.png','personagem/normal.png'].map(carregar));
+  cena=!!(qd&&sc&&pe);
+  let dir='caras/',ext='jpg';
+  if(cena){dir='personagem/';ext='png';$('qdia').src=qd.src;if(qn)$('qnoite').src=qn.src;$('sec').src=sc.src}
+  else ['qdia','qnoite','sec'].forEach(i=>$(i).style.display='none');
+  const lista=await Promise.all(NOMES.map(n=>carregar(dir+n+'.'+ext)));
+  NOMES.forEach((n,i)=>{if(lista[i]){lista[i].className='cam';lista[i].alt='';$('pers').appendChild(lista[i]);imgs[n]=lista[i]}});
+  mostrar('normal'); piscar(); ciclo();
+  const dbg=$('dbg'); Object.keys(ESTADOS).forEach(k=>{const b=document.createElement('button');
+    b.textContent=k;b.onclick=()=>aplicar(k);dbg.appendChild(b)});
+  addEventListener('keydown',e=>{if(e.key==='d')dbg.classList.toggle('on')});
+}
+iniciar();
+</script></body></html>
