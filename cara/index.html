@@ -11,33 +11,60 @@ html,body{margin:0;height:100%;background:#0f0d0c;overflow:hidden}
 #pers{position:absolute;inset:0;transform-origin:50% 90%}
 #pers.pop{animation:pop .45s var(--bounce)}
 @keyframes pop{0%{transform:scale(.985)}60%{transform:scale(1.015)}100%{transform:scale(1)}}
+/* mundo: tudo o que fica alinhado com as caras (1200x800), ajustado ao ecrã tipo "cover" */
+#mundo{position:absolute;left:50%;top:50%;width:1200px;height:800px;margin:-400px 0 0 -600px;transform:scale(var(--cobrir,.667))}
+.rw{position:absolute;inset:0;opacity:0;transform:translateY(-22px);transition:opacity var(--fade) ease,transform .45s var(--bounce);pointer-events:none}
+.rw.on{opacity:1;transform:none}
+.ro{position:absolute;left:0;top:0;width:1200px;height:800px}
+/* ambiente */
+.tinta{position:absolute;inset:0;opacity:0;transition:opacity .8s ease;pointer-events:none}
+.tinta.on{opacity:1}
+#t_noite{background:rgba(12,20,70,.40)}
+#t_chuva{background:rgba(40,60,95,.20)}
+#t_neve{background:rgba(190,210,240,.12)}
+#t_sol{background:radial-gradient(circle at 88% 8%,rgba(255,232,150,.65),rgba(255,205,90,.16) 42%,transparent 68%)}
+#amb{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #dbg{position:fixed;left:6px;bottom:6px;display:none;gap:4px;flex-wrap:wrap;max-width:92vw}
 #dbg.on{display:flex}
 #dbg button{font:12px sans-serif;padding:4px 8px;border-radius:6px;border:0;background:#ffffff33;color:#fff;cursor:pointer}
-@media (prefers-reduced-motion:reduce){:root{--fade:.01s}#pers.pop{animation:none}}
+#dbg .sep{flex-basis:100%;height:0}
+@media (prefers-reduced-motion:reduce){:root{--fade:.01s}#pers.pop{animation:none}.rw{transition:none}}
 </style></head><body>
 <div id="stage">
  <img class="cam on" id="qdia" alt=""><img class="cam" id="qnoite" alt="">
  <img class="cam on" id="sec" alt="">
- <div id="pers"></div>
+ <div id="pers"><div id="mundo"></div></div>
+ <div class="tinta" id="t_noite"></div><div class="tinta" id="t_chuva"></div>
+ <div class="tinta" id="t_neve"></div><div class="tinta" id="t_sol"></div>
+ <canvas id="amb" width="800" height="480"></canvas>
 </div>
 <div id="dbg"></div>
 <script>
-// estado (vindo do Coisinha) -> cara. 'falar' alterna as bocas.
+// ---------- caras ----------
 const ESTADOS={normal:'normal',ouvir:'ouvir',pensa:'pensa',ver:'foco',foco:'foco',erro:'preocupado',
  feito:'orgulho',dormir:'fechado',musica:'musica',alerta:'surpresa',confuso:'confuso',falar:'*'};
 const NOMES=['normal','fechado','meia','aberta','o','sorriso','pensa','ouvir','foco','surpresa',
  'preocupado','musica','confuso','oculos','orgulho','bocejo','pisca'];
 const FALA=['meia','aberta','meia','o','meia','normal'];   // 'o' só entra quando existir
 const BLINK_EM=new Set(['normal','ouvir']);
+// ---------- roupa: âncora no PNG (1200x800) -> alvo na cara 'normal', escala, rotação (graus, anti-horária)
+const ROUPA={
+ gorro:           {a:[600,350],t:[565,185],s:1.38,r:13.2},
+ oculos_professor:{a:[594,372],t:[560,262],s:0.73,r:13.2},
+ oculos_sol:      {a:[600,367],t:[575,262],s:0.66,r:13.2},
+};
+const ESCONDE={oculos:['oculos_professor','oculos_sol'],musica:['gorro']};  // caras que já trazem o acessório
+const AMBIENTES=['','chuva','neve','sol','noite'];
+
 const $=id=>document.getElementById(id);
 const carregar=s=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=s});
-let imgs={},atual='',estado='normal',servidor='',talk=null,cena=false;
+const calmo=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let imgs={},atual='',estado='normal',servidor='',servidorLook='',talk=null,cena=false,vestido=[],rw={};
 
 function mostrar(n){
   if(!imgs[n])n='normal'; if(n===atual)return;
   if(imgs[atual])imgs[atual].classList.remove('on');
-  imgs[n].classList.add('on'); atual=n;
+  imgs[n].classList.add('on'); atual=n; atualizarRoupa();
 }
 function aplicar(e){
   estado=e; clearInterval(talk); talk=null;
@@ -56,18 +83,61 @@ function piscar(){
     piscar();
   },2500+Math.random()*3500);
 }
+// ---------- roupa ----------
+function criarRoupa(n){
+  const c=ROUPA[n], w=document.createElement('div'), i=new Image();
+  w.className='rw'; i.className='ro'; i.alt=''; i.src='roupa/'+n+'.png';
+  i.style.transformOrigin=`${c.a[0]}px ${c.a[1]}px`;
+  i.style.transform=`translate(${c.t[0]-c.a[0]}px,${c.t[1]-c.a[1]}px) rotate(${-c.r}deg) scale(${c.s})`;
+  w.appendChild(i); $('mundo').appendChild(w); rw[n]=w;
+}
+function atualizarRoupa(){
+  const esc=ESCONDE[atual]||[];
+  Object.keys(ROUPA).forEach(n=>{
+    if(!rw[n]&&vestido.includes(n))criarRoupa(n);
+    if(rw[n]){const w=rw[n]; requestAnimationFrame(()=>w.classList.toggle('on',vestido.includes(n)&&!esc.includes(n)))}
+  });
+}
+// ---------- ambiente (tudo em código, sem imagens) ----------
+let amb='',parts=[],raf=0;
+function ambiente(a){
+  if(!AMBIENTES.includes(a))a='';
+  if(a===amb)return; amb=a;
+  ['noite','sol','chuva','neve'].forEach(k=>$('t_'+k).classList.toggle('on',k===a));
+  cancelAnimationFrame(raf); const ctx=$('amb').getContext('2d'); ctx.clearRect(0,0,800,480);
+  const R=Math.random;
+  if(a==='chuva')parts=Array.from({length:110},()=>({x:R()*860-30,y:R()*480,l:10+R()*14,v:9+R()*7}));
+  else if(a==='neve')parts=Array.from({length:70},()=>({x:R()*800,y:R()*480,r:1.5+R()*2.5,v:.6+R()*1.2,f:R()*6}));
+  else if(a==='noite')parts=Array.from({length:36},()=>({x:R()*800,y:R()*220,r:.8+R()*1.6,f:R()*6}));
+  else{parts=[];return}
+  const f=t=>{
+    ctx.clearRect(0,0,800,480);
+    if(a==='chuva'){ctx.strokeStyle='rgba(185,210,255,.55)';ctx.lineWidth=1.4;ctx.beginPath();
+      parts.forEach(p=>{ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.l*.25,p.y+p.l);p.y+=p.v;p.x-=p.v*.25;if(p.y>490){p.y=-20;p.x=R()*860}});ctx.stroke()}
+    else if(a==='neve'){ctx.fillStyle='rgba(255,255,255,.85)';
+      parts.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.3);ctx.fill();p.y+=p.v;p.x+=Math.sin(t/900+p.f)*.4;if(p.y>490){p.y=-6;p.x=R()*800}})}
+    else{parts.forEach(p=>{ctx.fillStyle=`rgba(255,250,210,${.35+.65*Math.abs(Math.sin(t/700+p.f))})`;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.3);ctx.fill()})}
+    if(!calmo)raf=requestAnimationFrame(f);
+  };
+  f(0);
+}
+// ---------- ligação ao Coisinha ----------
 async function ciclo(){
   try{
     const d=await (await fetch('estado',{cache:'no-store'})).json();
     if(d.estado!==servidor){servidor=d.estado;aplicar(d.estado)}
+    const k=JSON.stringify([d.roupa,d.ambiente]);
+    if(k!==servidorLook){servidorLook=k;vestido=d.roupa||[];atualizarRoupa();ambiente(d.ambiente||'')}
     if(cena)$('qnoite').classList.toggle('on',d.tema==='noite');
   }catch(e){}
   setTimeout(ciclo,250);
 }
-function ajustar(){$('stage').style.setProperty('--s',Math.min(innerWidth/800,innerHeight/480))}
+function ajustar(){
+  $('stage').style.setProperty('--s',Math.min(innerWidth/800,innerHeight/480));
+  $('stage').style.setProperty('--cobrir',Math.max(800/1200,480/800));
+}
 async function iniciar(){
   ajustar(); addEventListener('resize',ajustar);
-  // modo cena: só liga quando as 3 camadas definitivas existirem
   const [qd,qn,sc,pe]=await Promise.all(['layers/quarto_dia.png','layers/quarto_noite.png',
     'layers/secretaria.png','personagem/normal.png'].map(carregar));
   cena=!!(qd&&sc&&pe);
@@ -75,10 +145,15 @@ async function iniciar(){
   if(cena){dir='personagem/';ext='png';$('qdia').src=qd.src;if(qn)$('qnoite').src=qn.src;$('sec').src=sc.src}
   else ['qdia','qnoite','sec'].forEach(i=>$(i).style.display='none');
   const lista=await Promise.all(NOMES.map(n=>carregar(dir+n+'.'+ext)));
-  NOMES.forEach((n,i)=>{if(lista[i]){lista[i].className='cam';lista[i].alt='';$('pers').appendChild(lista[i]);imgs[n]=lista[i]}});
+  NOMES.forEach((n,i)=>{if(lista[i]){lista[i].className='cam';lista[i].alt='';$('mundo').appendChild(lista[i]);imgs[n]=lista[i]}});
   mostrar('normal'); piscar(); ciclo();
-  const dbg=$('dbg'); Object.keys(ESTADOS).forEach(k=>{const b=document.createElement('button');
-    b.textContent=k;b.onclick=()=>aplicar(k);dbg.appendChild(b)});
+  // painel de teste (tecla D)
+  const dbg=$('dbg'),add=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=fn;dbg.appendChild(b)};
+  Object.keys(ESTADOS).forEach(k=>add(k,()=>aplicar(k)));
+  dbg.appendChild(Object.assign(document.createElement('span'),{className:'sep'}));
+  Object.keys(ROUPA).forEach(n=>add(n,()=>{vestido=vestido.includes(n)?vestido.filter(x=>x!==n):[...vestido,n];atualizarRoupa()}));
+  dbg.appendChild(Object.assign(document.createElement('span'),{className:'sep'}));
+  AMBIENTES.forEach(a=>add(a||'sem ambiente',()=>ambiente(a)));
   addEventListener('keydown',e=>{if(e.key==='d')dbg.classList.toggle('on')});
 }
 iniciar();

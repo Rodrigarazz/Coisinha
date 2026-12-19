@@ -12,6 +12,9 @@ PORTA = 8765
 _estado = {"estado": "normal", "ate": 0.0}
 _bloqueio_ate = 0.0   # enquanto uma sequência do modelo corre, o resto não mexe na cara
 _seq_id = 0
+ROUPAS = ["gorro", "oculos_professor", "oculos_sol"]
+AMBIENTES = ["chuva", "neve", "sol", "noite"]
+_look = {"roupa": [], "ambiente": ""}
 EXPRESSOES = [
     "normal", "ouvir", "pensa", "ver", "foco", "erro", "feito", "dormir", "musica", "alerta",
     "confuso", "falar", "sorriso", "oculos", "orgulho", "bocejo", "pisca", "surpresa",
@@ -71,11 +74,43 @@ def mudar_cara(estados: list[str], segundos_cada: float = 3.0) -> str:
     return f"A mostrar {', '.join(estados)} ({seg:g}s cada)."
 
 
+def set_look(roupa: list | None = None, ambiente: str | None = None):
+    """Acessórios e ambiente. None = não mexe; [] ou "" = tirar tudo."""
+    if roupa is not None:
+        _look["roupa"] = [r for r in roupa if r in ROUPAS]
+    if ambiente is not None:
+        _look["ambiente"] = ambiente if ambiente in AMBIENTES else ""
+
+
+def vestir(roupa: list[str], ambiente: str = "") -> str:
+    """Põe acessórios na cara e/ou muda o ambiente do ecrã. Define o aspeto COMPLETO:
+    o que não indicares é retirado. Para tirar tudo chama com roupa=[] e ambiente="".
+
+    Args:
+        roupa: acessórios a usar: gorro (frio), oculos_professor (escola, ler, trabalho
+            sério), oculos_sol (sol/calor). Podes combinar vários.
+        ambiente: um de chuva, neve, sol, noite; vazio para nenhum.
+
+    Returns:
+        Texto a confirmar o aspeto novo, ou o erro.
+    """
+    if isinstance(roupa, str):
+        roupa = [roupa]
+    roupa = [str(r).strip().lower() for r in (roupa or [])]
+    ambiente = (ambiente or "").strip().lower()
+    invalidos = [r for r in roupa if r not in ROUPAS]
+    if invalidos or (ambiente and ambiente not in AMBIENTES):
+        return (f"Erro: roupa {invalidos or 'ok'}, ambiente {ambiente!r}. "
+                f"Roupas: {', '.join(ROUPAS)}. Ambientes: {', '.join(AMBIENTES)}.")
+    set_look(roupa, ambiente)
+    return f"Aspeto: roupa={roupa or 'nenhuma'}, ambiente={ambiente or 'nenhum'}."
+
+
 def _atual() -> dict:
     if _estado["ate"] and time.time() > _estado["ate"]:
         set_face("normal")
     tema = "dia" if 7 <= datetime.now().hour < 19 else "noite"
-    return {"estado": _estado["estado"], "tema": tema}
+    return {"estado": _estado["estado"], "tema": tema, **_look}
 
 
 class _H(SimpleHTTPRequestHandler):
