@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import queue
 import threading
 import time
@@ -12,10 +13,25 @@ from docs_tools import (
     listar_documentos_teste,
 )
 from drive_sync import registar_na_drive
+from face_state import falar, iniciar, set_face
 from ver_ecra import ver_ecra
 
 load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+
+regras_path = Path(__file__).resolve().parent / "regras.md"
+try:
+    regras_txt = regras_path.read_text(encoding="utf-8-sig").strip()
+except OSError as e:
+    regras_txt = ""
+    print(f"[Aviso] Não foi possível ler regras.md: {e}")
+
+instrucoes_docs = (
+    "Quando o utilizador pedir para procurar ou comparar documentos locais, "
+    "usa sempre as ferramentas docs_tools em vez de inventar. "
+    "Indica o nome exato do ficheiro e cita o trecho relevante."
+)
+system_instruction = f"{regras_txt}\n\n{instrucoes_docs}".strip() if regras_txt else instrucoes_docs
 
 config_chat = types.GenerateContentConfig(
     tools=[
@@ -23,11 +39,7 @@ config_chat = types.GenerateContentConfig(
         ler_documento_teste,
         ler_todos_documentos_teste,
     ],
-    system_instruction=(
-        "Quando o utilizador pedir para procurar ou comparar documentos locais, "
-        "usa sempre as ferramentas docs_tools em vez de inventar. "
-        "Indica o nome exato do ficheiro e cita o trecho relevante."
-    ),
+    system_instruction=system_instruction,
 )
 
 chat = client.chats.create(model="gemini-3.5-flash-lite", config=config_chat)
@@ -62,14 +74,22 @@ def processar_ecra(atraso_s: int, foco: str):
         print("\n[Coisinha] Já estou a analisar um ecrã, aguarda.")
         return
     try:
+        set_face("ver")
         resumo = ver_ecra(foco=foco, atraso_s=atraso_s)
         if resumo:
             gravar_log_async(f"[ECRÃ | {foco}] {resumo}")
+            set_face("pensa")
             resp_ecra = chat.send_message(
                 f"[Contexto visual ({foco})]: {resumo}\n"
                 "Responde de forma curta se houver algo pendente; senão confirma em 1 linha."
             )
             print(f"\n[Coisinha] {resp_ecra.text}")
+            falar(resp_ecra.text)
+        else:
+            set_face("normal")
+    except Exception:
+        set_face("erro", 4)
+        raise
     finally:
         lock_ecra.release()
 
@@ -86,6 +106,7 @@ def worker_ecra():
 threading.Thread(target=worker_ecra, daemon=True).start()
 keyboard.add_hotkey("f8", on_f8)
 
+iniciar()
 print("Coisinha pronta. Usa F8 ou: /ecra [seg] [foco] | /sair")
 gravar_log_async("Sessão iniciada.")
 
@@ -103,8 +124,16 @@ try:
             processar_ecra(atraso, foco)
             continue
 
-        resposta = chat.send_message(msg)
+        set_face("pensa")
+        try:
+            resposta = chat.send_message(msg)
+        except Exception as e:
+            set_face("erro", 4)
+            print(f"[Coisinha] Erro: {e}")
+            continue
+
         print(f"Coisinha: {resposta.text}")
+        falar(resposta.text)
         gravar_log_async(f"Tu: {msg} | Coisinha: {resposta.text}")
 finally:
     try:
