@@ -1,4 +1,5 @@
 import os
+from datetime import datetime
 from pathlib import Path
 import queue
 import threading
@@ -13,7 +14,7 @@ from docs_tools import (
     listar_documentos_teste,
 )
 from drive_sync import registar_na_drive
-from face_state import falar, iniciar, set_face
+from face_state import falar, iniciar, mudar_cara, set_face
 from ver_ecra import ver_ecra
 
 load_dotenv()
@@ -31,13 +32,26 @@ instrucoes_docs = (
     "usa sempre as ferramentas docs_tools em vez de inventar. "
     "Indica o nome exato do ficheiro e cita o trecho relevante."
 )
-system_instruction = f"{regras_txt}\n\n{instrucoes_docs}".strip() if regras_txt else instrucoes_docs
+instrucoes_cara = (
+    "Para mudares de expressão usa a ferramenta mudar_cara. "
+    "Nunca descrevas expressões entre parênteses ou asteriscos: ou chamas a ferramenta ou não dizes nada."
+)
+_DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+_agora = datetime.now()
+instrucoes_data = (
+    f"Data e hora de agora: {_DIAS[_agora.weekday()]}-feira, "
+    f"{_agora:%d/%m/%Y %H:%M} (hora de Portugal). Usa-a para calcular idades e prazos."
+).replace("sábado-feira", "sábado").replace("domingo-feira", "domingo")
+system_instruction = "\n\n".join(
+    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_data) if p
+)
 
 config_chat = types.GenerateContentConfig(
     tools=[
         listar_documentos_teste,
         ler_documento_teste,
         ler_todos_documentos_teste,
+        mudar_cara,
     ],
     system_instruction=system_instruction,
 )

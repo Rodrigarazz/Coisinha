@@ -45,13 +45,13 @@ function aplicar(e){
   if(e==='falar'){
     const seq=FALA.filter(n=>imgs[n]); let k=0;
     talk=setInterval(()=>mostrar(seq[k++%seq.length]),120);
-  } else mostrar(ESTADOS[e]||'normal');
+  } else mostrar(ESTADOS[e]||e);
 }
 function piscar(){
   setTimeout(()=>{
     if(BLINK_EM.has(estado)&&imgs.fechado){
       const e=estado; mostrar('fechado');
-      setTimeout(()=>{if(estado===e)mostrar(ESTADOS[e])},130);
+      setTimeout(()=>{if(estado===e)mostrar(ESTADOS[e]||e)},130);
     }
     piscar();
   },2500+Math.random()*3500);

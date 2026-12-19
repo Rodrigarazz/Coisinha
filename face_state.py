@@ -10,10 +10,19 @@ from pathlib import Path
 RAIZ = Path(__file__).parent / "cara"
 PORTA = 8765
 _estado = {"estado": "normal", "ate": 0.0}
+_bloqueio_ate = 0.0   # enquanto uma sequência do modelo corre, o resto não mexe na cara
+_seq_id = 0
+EXPRESSOES = [
+    "normal", "ouvir", "pensa", "ver", "foco", "erro", "feito", "dormir", "musica", "alerta",
+    "confuso", "falar", "sorriso", "oculos", "orgulho", "bocejo", "pisca", "surpresa",
+    "preocupado", "fechado",
+]
 
 
-def set_face(estado: str, segundos: float = 0.0):
+def set_face(estado: str, segundos: float = 0.0, _forcar: bool = False):
     """Muda a cara. Com 'segundos', volta sozinha a 'normal' passado esse tempo."""
+    if time.time() < _bloqueio_ate and not _forcar:
+        return
     _estado["estado"] = estado
     _estado["ate"] = time.time() + segundos if segundos else 0.0
 
@@ -21,6 +30,45 @@ def set_face(estado: str, segundos: float = 0.0):
 def falar(texto: str):
     """Boca a mexer enquanto 'fala' (duração estimada pelo tamanho do texto)."""
     set_face("falar", min(20.0, max(1.2, len(texto) * 0.055)))
+
+
+def mudar_cara(estados: list[str], segundos_cada: float = 3.0) -> str:
+    """Muda a expressão da cara do Rodrigo no ecrã, de verdade (não basta descrever em texto).
+
+    Usa sempre que o utilizador pedir uma expressão ou uma sequência de expressões.
+
+    Args:
+        estados: expressões por ordem (máx. 10). Valores aceites: normal, ouvir, pensa, ver,
+            foco, erro, feito, dormir, musica, alerta, confuso, falar, sorriso, oculos,
+            orgulho, bocejo, pisca, surpresa, preocupado, fechado.
+        segundos_cada: duração de cada expressão em segundos (0.5 a 30).
+
+    Returns:
+        Texto a confirmar o que vai ser mostrado, ou o erro.
+    """
+    global _bloqueio_ate, _seq_id
+    if isinstance(estados, str):
+        estados = [estados]
+    estados = [str(e).strip().lower() for e in (estados or [])][:10]
+    invalidos = [e for e in estados if e not in EXPRESSOES]
+    if not estados or invalidos:
+        return f"Erro: expressões inválidas {invalidos}. Válidas: {', '.join(EXPRESSOES)}"
+    seg = min(30.0, max(0.5, float(segundos_cada)))
+    _seq_id += 1
+    meu_id = _seq_id
+    _bloqueio_ate = time.time() + len(estados) * seg + 0.5
+
+    def _correr():
+        for e in estados:
+            if _seq_id != meu_id:
+                return
+            set_face(e, seg, _forcar=True)
+            time.sleep(seg)
+        if _seq_id == meu_id:
+            set_face("normal", _forcar=True)
+
+    threading.Thread(target=_correr, daemon=True).start()
+    return f"A mostrar {', '.join(estados)} ({seg:g}s cada)."
 
 
 def _atual() -> dict:
