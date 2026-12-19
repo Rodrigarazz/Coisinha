@@ -5,12 +5,32 @@ import time
 import keyboard
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
+from docs_tools import (
+    ler_documento_teste,
+    ler_todos_documentos_teste,
+    listar_documentos_teste,
+)
 from drive_sync import registar_na_drive
 from ver_ecra import ver_ecra
 
 load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-chat = client.chats.create(model="gemini-3.5-flash-lite")
+
+config_chat = types.GenerateContentConfig(
+    tools=[
+        listar_documentos_teste,
+        ler_documento_teste,
+        ler_todos_documentos_teste,
+    ],
+    system_instruction=(
+        "Quando o utilizador pedir para procurar ou comparar documentos locais, "
+        "usa sempre as ferramentas docs_tools em vez de inventar. "
+        "Indica o nome exato do ficheiro e cita o trecho relevante."
+    ),
+)
+
+chat = client.chats.create(model="gemini-3.5-flash-lite", config=config_chat)
 
 pedidos_ecra = queue.Queue()
 lock_ecra = threading.Lock()
