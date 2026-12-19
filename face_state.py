@@ -1,5 +1,6 @@
 """Estado da cara da Coisinha. Uso: iniciar(); set_face("pensa"); falar(texto)."""
 import json
+from typing import TypedDict
 import threading
 import time
 from datetime import datetime
@@ -12,6 +13,17 @@ PORTA = 8765
 _estado = {"estado": "normal", "ate": 0.0}
 _bloqueio_ate = 0.0   # enquanto uma sequência do modelo corre, o resto não mexe na cara
 _seq_id = 0
+hook_log = None   # o main.py liga isto ao log da Drive
+
+
+def _reg(msg: str):
+    print(f"[cara] {msg}")
+    if hook_log:
+        try:
+            hook_log(msg)
+        except Exception:
+            pass
+
 ROUPAS = ["gorro", "oculos_professor", "oculos_sol"]
 AMBIENTES = ["chuva", "neve", "sol", "noite"]
 _look = {"roupa": [], "ambiente": ""}
@@ -49,29 +61,87 @@ def mudar_cara(estados: list[str], segundos_cada: float = 3.0) -> str:
     Returns:
         Texto a confirmar o que vai ser mostrado, ou o erro.
     """
-    global _bloqueio_ate, _seq_id
     if isinstance(estados, str):
         estados = [estados]
-    estados = [str(e).strip().lower() for e in (estados or [])][:10]
-    invalidos = [e for e in estados if e not in EXPRESSOES]
-    if not estados or invalidos:
-        return f"Erro: expressões inválidas {invalidos}. Válidas: {', '.join(EXPRESSOES)}"
-    seg = min(30.0, max(0.5, float(segundos_cada)))
+    seg = float(segundos_cada)
+    r = _tocar([{"estado": str(e).strip().lower(), "segundos": seg} for e in (estados or [])[:10]], False)
+    _reg(f"mudar_cara({estados}, {segundos_cada}) -> {r}")
+    return r
+
+
+class Passo(TypedDict, total=False):
+    estado: str
+    roupa: list[str]
+    ambiente: str
+    segundos: float
+
+
+def sequencia(passos: list[Passo], manter_ultimo: bool = False) -> str:
+    """Executa VÁRIAS FASES NO TEMPO, cada uma com a sua expressão, roupa e ambiente.
+    Usa SÓ esta ferramenta (e não mudar_cara, vestir ou mudar_ambiente) quando o pedido tiver
+    fases sucessivas ("depois", "a seguir", "e no fim"). Um passo por fase, pela ordem pedida.
+    Num passo, roupa e ambiente só mudam se os indicares; o que não indicares fica como estava.
+
+    Args:
+        passos: lista de fases (máx. 12). Cada fase tem:
+            estado: expressão (normal, ouvir, pensa, ver, foco, erro, feito, dormir, musica, alerta,
+                confuso, falar, sorriso, oculos, orgulho, bocejo, pisca, surpresa, preocupado, fechado);
+            roupa: lista com gorro, oculos_professor, oculos_sol ([] tira tudo);
+            ambiente: chuva, neve, sol, noite ("" tira o ambiente);
+            segundos: duração da fase (0.5 a 30, por defeito 3).
+        manter_ultimo: True se no fim a última expressão deve ficar (em vez de voltar ao normal).
+
+    Returns:
+        Texto a confirmar o que vai acontecer, ou o erro.
+    """
+    r = _tocar(list(passos or []), bool(manter_ultimo))
+    _reg(f"sequencia({passos}, manter_ultimo={manter_ultimo}) -> {r}")
+    return r
+
+
+def _tocar(passos: list, manter_ultimo: bool) -> str:
+    global _bloqueio_ate, _seq_id
+    if not passos or len(passos) > 12:
+        return "Erro: indica entre 1 e 12 passos."
+    limpos = []
+    for p in passos:
+        e = str(p.get("estado") or "normal").strip().lower()
+        if e not in EXPRESSOES:
+            return f"Erro: expressão inválida {e!r}. Válidas: {', '.join(EXPRESSOES)}"
+        item = {"estado": e, "segundos": min(30.0, max(0.5, float(p.get("segundos") or 3.0)))}
+        if "roupa" in p and p["roupa"] is not None:
+            r = [p["roupa"]] if isinstance(p["roupa"], str) else list(p["roupa"])
+            r = [str(x).strip().lower() for x in r]
+            if any(x not in ROUPAS for x in r):
+                return f"Erro: roupa inválida {r}. Válidas: {', '.join(ROUPAS)}"
+            item["roupa"] = r
+        if "ambiente" in p and p["ambiente"] is not None:
+            amb = str(p["ambiente"]).strip().lower()
+            if amb and amb not in AMBIENTES:
+                return f"Erro: ambiente inválido {amb!r}. Válidos: {', '.join(AMBIENTES)}"
+            item["ambiente"] = amb
+        limpos.append(item)
     _seq_id += 1
     meu_id = _seq_id
-    _bloqueio_ate = time.time() + len(estados) * seg + 0.5
+    _bloqueio_ate = time.time() + sum(i["segundos"] for i in limpos) + 0.5
 
     def _correr():
-        for e in estados:
+        global _bloqueio_ate
+        for k, it in enumerate(limpos):
             if _seq_id != meu_id:
                 return
-            set_face(e, seg, _forcar=True)
-            time.sleep(seg)
+            ultimo = manter_ultimo and k == len(limpos) - 1
+            set_face(it["estado"], 0.0 if ultimo else it["segundos"], _forcar=True)
+            if "roupa" in it or "ambiente" in it:
+                set_look(it.get("roupa"), it.get("ambiente"))
+            time.sleep(it["segundos"])
         if _seq_id == meu_id:
-            set_face("normal", _forcar=True)
+            _bloqueio_ate = 0.0
+            if not manter_ultimo:
+                set_face("normal", _forcar=True)
 
     threading.Thread(target=_correr, daemon=True).start()
-    return f"A mostrar {', '.join(estados)} ({seg:g}s cada)."
+    return f"A executar {len(limpos)} passos: " + " > ".join(i["estado"] for i in limpos) + "."
 
 
 def set_look(roupa: list | None = None, ambiente: str | None = None):
@@ -100,6 +170,7 @@ def vestir(roupa: list[str]) -> str:
     if invalidos:
         return f"Erro: roupa inválida {invalidos}. Válidas: {', '.join(ROUPAS)}."
     set_look(roupa=roupa)
+    _reg(f"vestir({roupa})")
     return f"Roupa: {', '.join(roupa) or 'nenhuma'}."
 
 
@@ -117,6 +188,7 @@ def mudar_ambiente(ambiente: str) -> str:
     if ambiente and ambiente not in AMBIENTES:
         return f"Erro: ambiente inválido {ambiente!r}. Válidos: {', '.join(AMBIENTES)}."
     set_look(ambiente=ambiente)
+    _reg(f"mudar_ambiente({ambiente!r})")
     return f"Ambiente: {ambiente or 'nenhum'}."
 
 
@@ -141,6 +213,10 @@ class _H(SimpleHTTPRequestHandler):
                 super().do_GET()
             except (BrokenPipeError, ConnectionResetError):
                 pass
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
 
     def log_message(self, *a):
         pass
