@@ -14,7 +14,7 @@ from docs_tools import (
     listar_documentos_teste,
 )
 from drive_sync import registar_na_drive
-from face_state import falar, iniciar, mudar_cara, set_face, vestir
+from face_state import falar, iniciar, mudar_ambiente, mudar_cara, set_face, vestir
 from ver_ecra import ver_ecra
 
 load_dotenv()
@@ -35,7 +35,8 @@ instrucoes_docs = (
 instrucoes_cara = (
     "Para mudares de expressão usa a ferramenta mudar_cara. "
     "Nunca descrevas expressões entre parênteses ou asteriscos: ou chamas a ferramenta ou não dizes nada. "
-    "Para pôr acessórios (gorro, óculos) ou mudar o ambiente (chuva, neve, sol, noite) usa a ferramenta vestir."
+    "Acessórios (gorro, óculos) e ambiente (chuva, neve, sol, noite) são coisas independentes: "
+    "usa vestir só para acessórios e mudar_ambiente só para o ambiente, e só quando o utilizador os pedir."
 )
 _DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 _agora = datetime.now()
@@ -54,6 +55,7 @@ config_chat = types.GenerateContentConfig(
         ler_todos_documentos_teste,
         mudar_cara,
         vestir,
+        mudar_ambiente,
     ],
     system_instruction=system_instruction,
 )

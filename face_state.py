@@ -82,28 +82,42 @@ def set_look(roupa: list | None = None, ambiente: str | None = None):
         _look["ambiente"] = ambiente if ambiente in AMBIENTES else ""
 
 
-def vestir(roupa: list[str], ambiente: str = "") -> str:
-    """Põe acessórios na cara e/ou muda o ambiente do ecrã. Define o aspeto COMPLETO:
-    o que não indicares é retirado. Para tirar tudo chama com roupa=[] e ambiente="".
+def vestir(roupa: list[str]) -> str:
+    """Põe ou tira acessórios na cara. Só mexe na roupa, nunca no ambiente.
+    Usa apenas quando o utilizador pedir acessórios explicitamente. Define a roupa COMPLETA:
+    o que não indicares é retirado; roupa=[] tira tudo.
 
     Args:
-        roupa: acessórios a usar: gorro (frio), oculos_professor (escola, ler, trabalho
-            sério), oculos_sol (sol/calor). Podes combinar vários.
-        ambiente: um de chuva, neve, sol, noite; vazio para nenhum.
+        roupa: acessórios pedidos: gorro, oculos_professor, oculos_sol. Podes combinar vários.
 
     Returns:
-        Texto a confirmar o aspeto novo, ou o erro.
+        Texto a confirmar a roupa nova, ou o erro.
     """
     if isinstance(roupa, str):
         roupa = [roupa]
     roupa = [str(r).strip().lower() for r in (roupa or [])]
-    ambiente = (ambiente or "").strip().lower()
     invalidos = [r for r in roupa if r not in ROUPAS]
-    if invalidos or (ambiente and ambiente not in AMBIENTES):
-        return (f"Erro: roupa {invalidos or 'ok'}, ambiente {ambiente!r}. "
-                f"Roupas: {', '.join(ROUPAS)}. Ambientes: {', '.join(AMBIENTES)}.")
-    set_look(roupa, ambiente)
-    return f"Aspeto: roupa={roupa or 'nenhuma'}, ambiente={ambiente or 'nenhum'}."
+    if invalidos:
+        return f"Erro: roupa inválida {invalidos}. Válidas: {', '.join(ROUPAS)}."
+    set_look(roupa=roupa)
+    return f"Roupa: {', '.join(roupa) or 'nenhuma'}."
+
+
+def mudar_ambiente(ambiente: str) -> str:
+    """Muda o ambiente do ecrã (efeito visual por trás/por cima da cara). Só mexe no ambiente,
+    nunca na roupa. Usa apenas quando o utilizador pedir esse ambiente explicitamente.
+
+    Args:
+        ambiente: chuva, neve, sol ou noite. Vazio ("") tira o ambiente.
+
+    Returns:
+        Texto a confirmar o ambiente novo, ou o erro.
+    """
+    ambiente = (ambiente or "").strip().lower()
+    if ambiente and ambiente not in AMBIENTES:
+        return f"Erro: ambiente inválido {ambiente!r}. Válidos: {', '.join(AMBIENTES)}."
+    set_look(ambiente=ambiente)
+    return f"Ambiente: {ambiente or 'nenhum'}."
 
 
 def _atual() -> dict:

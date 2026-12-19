@@ -47,11 +47,12 @@ const NOMES=['normal','fechado','meia','aberta','o','sorriso','pensa','ouvir','f
  'preocupado','musica','confuso','oculos','orgulho','bocejo','pisca'];
 const FALA=['meia','aberta','meia','o','meia','normal'];   // 'o' só entra quando existir
 const BLINK_EM=new Set(['normal','ouvir']);
-// ---------- roupa: âncora no PNG (1200x800) -> alvo na cara 'normal', escala, rotação (graus, anti-horária)
+// ---------- roupa: PNGs 1200x800 já alinhados com a cara 'normal' (extraídos das edições do Gemini).
+// 'z' = ordem das camadas (gorro por baixo dos óculos). Se algum precisar de ajuste fino: dx, dy (px), s, r (graus).
 const ROUPA={
- gorro:           {a:[600,350],t:[565,185],s:1.38,r:13.2},
- oculos_professor:{a:[594,372],t:[560,262],s:0.73,r:13.2},
- oculos_sol:      {a:[600,367],t:[575,262],s:0.66,r:13.2},
+ gorro:           {z:1,dx:0,dy:0,s:1,r:0},
+ oculos_professor:{z:2,dx:0,dy:0,s:1,r:0},
+ oculos_sol:      {z:2,dx:0,dy:0,s:1,r:0},
 };
 const ESCONDE={oculos:['oculos_professor','oculos_sol'],musica:['gorro']};  // caras que já trazem o acessório
 const AMBIENTES=['','chuva','neve','sol','noite'];
@@ -86,9 +87,9 @@ function piscar(){
 // ---------- roupa ----------
 function criarRoupa(n){
   const c=ROUPA[n], w=document.createElement('div'), i=new Image();
-  w.className='rw'; i.className='ro'; i.alt=''; i.src='roupa/'+n+'.png';
-  i.style.transformOrigin=`${c.a[0]}px ${c.a[1]}px`;
-  i.style.transform=`translate(${c.t[0]-c.a[0]}px,${c.t[1]-c.a[1]}px) rotate(${-c.r}deg) scale(${c.s})`;
+  w.className='rw'; w.style.zIndex=c.z; i.className='ro'; i.alt=''; i.src='roupa/'+n+'.png';
+  i.style.transformOrigin='600px 400px';
+  i.style.transform=`translate(${c.dx}px,${c.dy}px) rotate(${-c.r}deg) scale(${c.s})`;
   w.appendChild(i); $('mundo').appendChild(w); rw[n]=w;
 }
 function atualizarRoupa(){
