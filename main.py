@@ -5,6 +5,7 @@ import time
 import keyboard
 from dotenv import load_dotenv
 from google import genai
+from drive_sync import registar_na_drive
 from ver_ecra import ver_ecra
 
 load_dotenv()
@@ -15,6 +16,16 @@ pedidos_ecra = queue.Queue()
 lock_ecra = threading.Lock()
 ultimo_f8 = 0.0
 COOLDOWN_S = 3.0
+
+
+def gravar_log_async(linha: str):
+    def _job():
+        try:
+            registar_na_drive(linha)
+        except Exception as e:
+            print(f"\n[Drive aviso] Falhou a gravação: {e}")
+
+    threading.Thread(target=_job, daemon=True).start()
 
 
 def on_f8():
@@ -33,10 +44,12 @@ def processar_ecra(atraso_s: int, foco: str):
     try:
         resumo = ver_ecra(foco=foco, atraso_s=atraso_s)
         if resumo:
-            chat.send_message(
+            gravar_log_async(f"[ECRÃ | {foco}] {resumo}")
+            resp_ecra = chat.send_message(
                 f"[Contexto visual ({foco})]: {resumo}\n"
                 "Responde de forma curta se houver algo pendente; senão confirma em 1 linha."
             )
+            print(f"\n[Coisinha] {resp_ecra.text}")
     finally:
         lock_ecra.release()
 
@@ -54,19 +67,27 @@ threading.Thread(target=worker_ecra, daemon=True).start()
 keyboard.add_hotkey("f8", on_f8)
 
 print("Coisinha pronta. Usa F8 ou: /ecra [seg] [foco] | /sair")
+gravar_log_async("Sessão iniciada.")
 
-while True:
-    msg = input("\nTu: ").strip()
-    if not msg:
-        continue
-    if msg.lower() in ("/sair", "sair"):
-        break
-    if msg.startswith("/ecra"):
-        partes = msg[5:].strip().split()
-        atraso = int(partes.pop(0)) if partes and partes[0].isdigit() else 0
-        foco = " ".join(partes).strip() or "a pergunta ou erro principal visível"
-        processar_ecra(atraso, foco)
-        continue
+try:
+    while True:
+        msg = input("\nTu: ").strip()
+        if not msg:
+            continue
+        if msg.lower() in ("/sair", "sair"):
+            break
+        if msg.startswith("/ecra"):
+            partes = msg[5:].strip().split()
+            atraso = int(partes.pop(0)) if partes and partes[0].isdigit() else 0
+            foco = " ".join(partes).strip() or "a pergunta ou erro principal visível"
+            processar_ecra(atraso, foco)
+            continue
 
-    resposta = chat.send_message(msg)
-    print(f"Coisinha: {resposta.text}")
+        resposta = chat.send_message(msg)
+        print(f"Coisinha: {resposta.text}")
+        gravar_log_async(f"Tu: {msg} | Coisinha: {resposta.text}")
+finally:
+    try:
+        registar_na_drive("Sessão encerrada.")
+    except Exception as e:
+        print(f"\n[Drive aviso] Falhou ao gravar encerramento: {e}")
