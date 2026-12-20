@@ -10,6 +10,8 @@ from pathlib import Path
 
 RAIZ = Path(__file__).parent / "cara"
 PORTA = 8765
+CANDIDATURAS_DIR = Path(__file__).parent / "candidaturas"
+CANDIDATURAS_HTML = Path(__file__).parent / "candidaturas.html"
 _estado = {"estado": "normal", "ate": 0.0}
 _bloqueio_ate = 0.0   # enquanto uma sequência do modelo corre, o resto não mexe na cara
 _seq_id = 0
@@ -201,25 +203,73 @@ def _atual() -> dict:
 
 class _H(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.path.split("?")[0] == "/estado":
-            corpo = json.dumps(_atual()).encode()
+       if self.path == "/candidaturas":
+            if not CANDIDATURAS_HTML.exists():
+                self.send_error(404, "candidaturas.html não encontrado")
+                return
+            data = CANDIDATURAS_HTML.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            self.wfile.write(corpo)
-        else:
-            try:
-                super().do_GET()
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+            self.wfile.write(data)
+            return
 
-    def end_headers(self):
-        self.send_header("Cache-Control", "no-cache")
-        super().end_headers()
+        if self.path == "/api/candidaturas":
+            resultado = []
+            if CANDIDATURAS_DIR.exists():
+                for pasta in sorted(CANDIDATURAS_DIR.iterdir()):
+                    meta_path = pasta / "meta.json"
+                    if not pasta.is_dir() or not meta_path.exists():
+                        continue
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                    email_path = pasta / "email_rascunho.txt"
+                    cv_path = pasta / "cv_preview.html"
+                    meta["email_texto"] = email_path.read_text(encoding="utf-8") if email_path.exists() else ""
+                    meta["tem_cv"] = cv_path.exists()
+                    resultado.append(meta)
+            data = json.dumps(resultado, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
 
-    def log_message(self, *a):
-        pass
+        if self.path.startswith("/api/candidaturas/") and self.path.endswith("/cv"):
+            cid = self.path[len("/api/candidaturas/"):-len("/cv")].strip("/")
+            cv_path = CANDIDATURAS_DIR / cid / "cv_preview.html"
+            if not cv_path.exists():
+                self.send_error(404, "CV não encontrado")
+                return
+            data = cv_path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+    def do_POST(self):
+        if self.path.startswith("/api/candidaturas/") and self.path.endswith("/estado"):
+            cid = self.path[len("/api/candidaturas/"):-len("/estado")].strip("/")
+            meta_path = CANDIDATURAS_DIR / cid / "meta.json"
+            if not meta_path.exists():
+                self.send_error(404, "Candidatura não encontrada")
+                return
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length) if length else b"{}"
+            dados = json.loads(body.decode("utf-8"))
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["estado"] = dados.get("estado", meta.get("estado", "pendente_revisao"))
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            resp = json.dumps({"ok": True, "estado": meta["estado"]}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(resp)))
+            self.end_headers()
+            self.wfile.write(resp)
+            return
+        self.send_error(404, "Rota não encontrada")
 
 
 def iniciar():
