@@ -16,8 +16,15 @@ import os
 import secrets
 import threading
 import time
+import ssl
 import urllib.error
 import urllib.request
+
+try:  # lista de certificados do certifi: o Python do Windows falhava com a do sistema
+    import certifi
+    _CTX = ssl.create_default_context(cafile=certifi.where())
+except ImportError:
+    _CTX = ssl.create_default_context()
 
 BASE = "https://api.telegram.org"
 APROVACAO_TTL_S = 600
@@ -37,7 +44,7 @@ def _api(metodo: str, dados: dict | None = None, timeout: int = 40) -> dict:
         headers={"Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Telegram {metodo}: HTTP {e.code}") from None  # sem URL (tem o token)
