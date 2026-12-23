@@ -22,6 +22,12 @@ def ver_ecra(foco: str = "a pergunta ou erro principal visível", atraso_s: int 
         shot = sct.grab(sct.monitors[1])
         img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
 
+    return analisar(img, foco, t0)
+
+
+def analisar(img, foco: str, t0: float | None = None) -> str:
+    """Manda uma imagem ao Gemini e devolve a resposta curta (usado pelo PC local e pelo remoto)."""
+    t0 = t0 or time.perf_counter()
     img.thumbnail((1280, 720))
 
     prompt = (
