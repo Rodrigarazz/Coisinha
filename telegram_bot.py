@@ -103,7 +103,7 @@ def _decidir(cb: dict):
 
 
 AJUDA = ("Comandos:\n/estado – como está o Coisinha\n/temporizadores – o que está ativo\n"
-         "/ajuda – esta lista\nQualquer outro texto vai para o Coisinha.")
+         "/rascunhos – rascunhos de e-mail por aprovar\n/ajuda – esta lista\nQualquer outro texto vai para o Coisinha.")
 
 
 def _mensagem(m: dict):
@@ -122,6 +122,11 @@ def _mensagem(m: dict):
     elif cmd == "/temporizadores":
         import temporizadores
         enviar(temporizadores.listar_temporizadores())
+    elif cmd == "/rascunhos":
+        import emails
+        n = emails.reapresentar_pendentes()
+        if not n:
+            enviar("Não há rascunhos pendentes.")
     elif t.startswith("/"):
         enviar("Comando desconhecido. /ajuda")
     elif on_texto:
