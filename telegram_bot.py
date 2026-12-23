@@ -108,7 +108,9 @@ AJUDA = ("Comandos:\n/estado – como está o Coisinha\n/temporizadores – o qu
 
 def _mensagem(m: dict):
     if m.get("from", {}).get("id") != _dono or m.get("chat", {}).get("id") != _dono:
-        return  # só o dono, em privado
+        # só o dono, em privado. Regista o ID (não é segredo) para ajudar a configurar
+        print(f"[Telegram] mensagem ignorada do ID {m.get('from', {}).get('id')}; o autorizado é {_dono}")
+        return
     t = (m.get("text") or "").strip()
     if not t:
         return
@@ -138,6 +140,10 @@ def _processar(u: dict):
 
 def _loop():
     offset, falhas = 0, 0
+    try:
+        print(f"[Telegram] token do bot @{_api('getMe', timeout=15)['result']['username']}")
+    except (RuntimeError, KeyError) as e:
+        print(f"[Telegram aviso] getMe falhou: {e}")
     while True:
         try:
             r = _api("getUpdates", {"offset": offset, "timeout": 25, "allowed_updates": ["message", "callback_query"]}, timeout=40)
