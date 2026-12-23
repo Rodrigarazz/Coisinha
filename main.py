@@ -18,6 +18,7 @@ import temporizadores
 import telegram_bot
 import avisos
 import emails
+import pc_remoto
 import face_state
 from face_state import falar, iniciar, sequencia, set_face
 from ver_ecra import ver_ecra
@@ -53,12 +54,16 @@ instrucoes_email = (
     "Para e-mails só podes escrever RASCUNHOS com rascunhar_email; não consegues enviar nada. "
     "Nunca digas que enviaste: diz que o rascunho aguarda aprovação no Telegram. Pede o endereço se não o tiveres."
 )
+instrucoes_pc = (
+    "Para ver o ecrã do PC principal usa ver_pc_principal, só quando o utilizador pedir explicitamente. "
+    "Se for recusado por janela sensível ou pausa, explica e não insistas."
+)
 instrucoes_data = (
     f"Data e hora de agora: {_DIAS[_agora.weekday()]}-feira, "
     f"{_agora:%d/%m/%Y %H:%M} (hora de Portugal). Usa-a para calcular idades e prazos."
 ).replace("sábado-feira", "sábado").replace("domingo-feira", "domingo")
 system_instruction = "\n\n".join(
-    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_email, instrucoes_data) if p
+    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_email, instrucoes_pc, instrucoes_data) if p
 )
 
 config_chat = types.GenerateContentConfig(
@@ -73,6 +78,7 @@ config_chat = types.GenerateContentConfig(
         temporizadores.cancelar_temporizador,
         emails.rascunhar_email,
         emails.listar_rascunhos,
+        pc_remoto.ver_pc_principal,
     ],
     system_instruction=system_instruction,
 )
