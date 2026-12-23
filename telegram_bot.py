@@ -41,7 +41,10 @@ def _api(metodo: str, dados: dict | None = None, timeout: int = 40) -> dict:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Telegram {metodo}: HTTP {e.code}") from None  # sem URL (tem o token)
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except urllib.error.URLError as e:
+        # e.reason traz a causa (DNS, SSL, ligação recusada) e nunca o URL
+        raise RuntimeError(f"Telegram {metodo}: sem ligação ({e.reason})") from None
+    except (OSError, ValueError) as e:
         raise RuntimeError(f"Telegram {metodo}: {type(e).__name__}") from None
 
 
