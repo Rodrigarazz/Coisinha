@@ -2,7 +2,7 @@
 
 Estado: módulo novo. O Coisinha NÃO tem forma de enviar e-mails: só escreve
 rascunhos em dados/rascunhos.json (fora do Git). A aprovação (botões no
-Telegram) abre o cliente de e-mail do PC já preenchido via mailto:, e quem
+Telegram) abre o e-mail já preenchido (Gmail na web por defeito; mailto ou Outlook via EMAIL_CLIENTE), e quem
 carrega em Enviar és tu. Sem anexos nesta via (o mailto não os suporta).
 Pendente (stub): ler/resumir e-mails e enviar por API (via A, se for ativada).
 """
@@ -53,6 +53,19 @@ def _mailto(r: dict) -> str:
     return f"mailto:{quote(r['para'])}?subject={quote(r['assunto'])}&body={quote(r['corpo'])}"
 
 
+def _url(r: dict) -> str:
+    """Link que abre o e-mail preenchido. EMAIL_CLIENTE no .env: gmail (defeito), outlook ou mailto."""
+    cliente = os.getenv("EMAIL_CLIENTE", "gmail").strip().lower()
+    q = f"to={quote(r['para'])}&subject={quote(r['assunto'])}&body={quote(r['corpo'])}"
+    if cliente == "mailto":
+        return _mailto(r)
+    if cliente == "outlook":
+        return f"https://outlook.live.com/mail/0/deeplink/compose?{q}"
+    conta = os.getenv("GMAIL_AUTHUSER", "").strip()  # 0, 1, 2... se tiveres várias contas Google
+    extra = f"&authuser={quote(conta)}" if conta else ""
+    return f"https://mail.google.com/mail/?view=cm&fs=1&{q.replace('subject=', 'su=')}{extra}"
+
+
 def _decidir(rid: int, aprovado: bool):
     with _lock:
         r = next((x for x in _itens if x["id"] == rid), None)
@@ -61,7 +74,7 @@ def _decidir(rid: int, aprovado: bool):
         r["estado"] = "aprovado" if aprovado else "descartado"
         _guardar()
     if aprovado:
-        _abrir(_mailto(r))
+        _abrir(_url(r))
         import telegram_bot
         telegram_bot.enviar(f"Abri o rascunho #{rid} no teu e-mail. Carrega em Enviar lá.")
 
