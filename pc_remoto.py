@@ -1,0 +1,42 @@
+"""Cliente (no LattePanda): pede uma captura ao agente do PC principal e analisa-a.
+
+Estado: módulo novo (Fase 2). .env do LattePanda: PC_AGENTE_URL=http://IP:8770 e
+PC_AGENTE_SEGREDO=<o mesmo AGENTE_SEGREDO do agente>.
+"""
+import io
+import os
+import urllib.error
+import urllib.request
+
+
+def ver_pc_principal(foco: str = "a pergunta ou erro principal visível") -> str:
+    """Olha para o ecrã do PC PRINCIPAL do utilizador, uma única vez, e responde sobre o que vê.
+    Usa SÓ quando o utilizador pedir explicitamente para veres o PC principal (não o ecrã do LattePanda).
+
+    Args:
+        foco: o que procurar, ex.: "o erro na consola" ou "o que diz o email aberto".
+
+    Returns:
+        Resumo curto do que está visível, ou a razão pela qual não foi possível.
+    """
+    url, segredo = os.getenv("PC_AGENTE_URL", "").rstrip("/"), os.getenv("PC_AGENTE_SEGREDO", "")
+    if not url or not segredo:
+        return "O PC principal não está configurado (faltam PC_AGENTE_URL e PC_AGENTE_SEGREDO no .env)."
+    try:
+        from face_state import set_face
+        set_face("ver", 8)
+    except Exception:
+        pass
+    req = urllib.request.Request(f"{url}/captura", headers={"X-Segredo": segredo})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            dados = r.read()
+    except urllib.error.HTTPError as e:
+        motivos = {401: "o segredo não bate certo", 403: "há uma janela sensível aberta, por privacidade não capturei",
+                   423: "o agente está em pausa", 429: "pediste demasiado depressa, tenta daqui a uns segundos"}
+        return f"Não consegui ver o PC principal: {motivos.get(e.code, f'erro {e.code}')}."
+    except (urllib.error.URLError, OSError):
+        return "Não consegui falar com o PC principal (está ligado, com o agente a correr e na mesma rede?)."
+    from PIL import Image
+    from ver_ecra import analisar
+    return analisar(Image.open(io.BytesIO(dados)).convert("RGB"), foco) or "Não vi nada de útil no ecrã."
