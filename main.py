@@ -15,6 +15,7 @@ from docs_tools import (
 )
 from drive_sync import registar_na_drive
 import temporizadores
+import telegram_bot
 import face_state
 from face_state import falar, iniciar, sequencia, set_face
 from ver_ecra import ver_ecra
@@ -72,6 +73,7 @@ chat = client.chats.create(model="gemini-3.5-flash-lite", config=config_chat)
 
 face_state.hook_log = lambda msg: gravar_log_async(f"[Ferramenta] {msg}")
 
+lock_chat = threading.Lock()  # a consola, o F8 e o Telegram partilham a mesma conversa
 pedidos_ecra = queue.Queue()
 lock_ecra = threading.Lock()
 ultimo_f8 = 0.0
@@ -107,10 +109,11 @@ def processar_ecra(atraso_s: int, foco: str):
         if resumo:
             gravar_log_async(f"[ECRÃ | {foco}] {resumo}")
             set_face("pensa")
-            resp_ecra = chat.send_message(
-                f"[Contexto visual ({foco})]: {resumo}\n"
-                "Responde de forma curta se houver algo pendente; senão confirma em 1 linha."
-            )
+            with lock_chat:
+                resp_ecra = chat.send_message(
+                    f"[Contexto visual ({foco})]: {resumo}\n"
+                    "Responde de forma curta se houver algo pendente; senão confirma em 1 linha."
+                )
             print(f"\n[Coisinha] {resp_ecra.text}")
             falar(resp_ecra.text)
         else:
@@ -140,10 +143,27 @@ def _aviso_tempo(ev: dict):
     set_face("alerta", 8)
     falar(txt)
     gravar_log_async(f"[Temporizador] {txt}")
+    telegram_bot.enviar(f"⏰ {txt}")
+
+
+def _tg_texto(texto: str) -> str:
+    with lock_chat:
+        r = chat.send_message(texto)
+    gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha: {r.text}")
+    return r.text
+
+
+def _tg_estado() -> str:
+    return f"Cara: {face_state._atual()['estado']}\n{temporizadores.listar_temporizadores()}"
+
+
+telegram_bot.on_texto = _tg_texto
+telegram_bot.estado = _tg_estado
 
 
 temporizadores.callback = _aviso_tempo
 temporizadores.iniciar()
+telegram_bot.iniciar()
 iniciar()
 print("Coisinha pronta. Usa F8 ou: /ecra [seg] [foco] | /sair")
 gravar_log_async("Sessão iniciada.")
@@ -164,7 +184,8 @@ try:
 
         set_face("pensa")
         try:
-            resposta = chat.send_message(msg)
+            with lock_chat:
+                resposta = chat.send_message(msg)
         except Exception as e:
             set_face("erro", 4)
             print(f"[Coisinha] Erro: {e}")
