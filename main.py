@@ -14,6 +14,7 @@ from docs_tools import (
     listar_documentos_teste,
 )
 from drive_sync import registar_na_drive
+import temporizadores
 import face_state
 from face_state import falar, iniciar, sequencia, set_face
 from ver_ecra import ver_ecra
@@ -41,12 +42,16 @@ instrucoes_cara = (
 )
 _DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 _agora = datetime.now()
+instrucoes_tempo = (
+    "Para temporizadores ('daqui a X') usa criar_temporizador; para alarmes a uma hora do relógio usa criar_alarme. "
+    "Usa listar_temporizadores antes de cancelar. Confirma sempre ao utilizador a hora de fim devolvida pela ferramenta."
+)
 instrucoes_data = (
     f"Data e hora de agora: {_DIAS[_agora.weekday()]}-feira, "
     f"{_agora:%d/%m/%Y %H:%M} (hora de Portugal). Usa-a para calcular idades e prazos."
 ).replace("sábado-feira", "sábado").replace("domingo-feira", "domingo")
 system_instruction = "\n\n".join(
-    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_data) if p
+    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_data) if p
 )
 
 config_chat = types.GenerateContentConfig(
@@ -55,6 +60,10 @@ config_chat = types.GenerateContentConfig(
         ler_documento_teste,
         ler_todos_documentos_teste,
         sequencia,
+        temporizadores.criar_temporizador,
+        temporizadores.criar_alarme,
+        temporizadores.listar_temporizadores,
+        temporizadores.cancelar_temporizador,
     ],
     system_instruction=system_instruction,
 )
@@ -125,6 +134,16 @@ def worker_ecra():
 threading.Thread(target=worker_ecra, daemon=True).start()
 keyboard.add_hotkey("f8", on_f8)
 
+def _aviso_tempo(ev: dict):
+    txt = f"{'(atrasado) ' if ev['atrasado'] else ''}Acabou: {ev['rotulo']}!"
+    print(f"\n[Coisinha] {txt}")
+    set_face("alerta", 8)
+    falar(txt)
+    gravar_log_async(f"[Temporizador] {txt}")
+
+
+temporizadores.callback = _aviso_tempo
+temporizadores.iniciar()
 iniciar()
 print("Coisinha pronta. Usa F8 ou: /ecra [seg] [foco] | /sair")
 gravar_log_async("Sessão iniciada.")
