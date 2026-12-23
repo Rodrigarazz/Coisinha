@@ -16,6 +16,7 @@ from docs_tools import (
 from drive_sync import registar_na_drive
 import temporizadores
 import telegram_bot
+import avisos
 import face_state
 from face_state import falar, iniciar, sequencia, set_face
 from ver_ecra import ver_ecra
@@ -140,7 +141,9 @@ keyboard.add_hotkey("f8", on_f8)
 def _aviso_tempo(ev: dict):
     txt = f"{'(atrasado) ' if ev['atrasado'] else ''}Acabou: {ev['rotulo']}!"
     print(f"\n[Coisinha] {txt}")
-    set_face("alerta", 8)
+    set_face("alerta", 15)
+    avisos.apitar(4)
+    avisos.popup(txt, "Coisinha ⏰")
     falar(txt)
     gravar_log_async(f"[Temporizador] {txt}")
     telegram_bot.enviar(f"⏰ {txt}")
