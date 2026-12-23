@@ -15,7 +15,7 @@ from docs_tools import (
 )
 from drive_sync import registar_na_drive
 import face_state
-from face_state import falar, iniciar, mudar_ambiente, mudar_cara, sequencia, set_face, vestir
+from face_state import falar, iniciar, sequencia, set_face
 from ver_ecra import ver_ecra
 
 load_dotenv()
@@ -34,12 +34,10 @@ instrucoes_docs = (
     "Indica o nome exato do ficheiro e cita o trecho relevante."
 )
 instrucoes_cara = (
-    "Para mudares de expressão usa a ferramenta mudar_cara. "
-    "Nunca descrevas expressões entre parênteses ou asteriscos: ou chamas a ferramenta ou não dizes nada. "
-    "Acessórios (gorro, óculos) e ambiente (chuva, neve, sol, noite) são coisas independentes: "
-    "usa vestir só para acessórios e mudar_ambiente só para o ambiente, e só quando o utilizador os pedir. "
-    "Se o pedido tiver várias fases no tempo (depois, a seguir, no fim), usa SÓ a ferramenta sequencia, "
-    "com um passo por fase, e não as outras três."
+    "Para mudar a expressão da cara, acessórios (gorro, óculos) ou ambiente (chuva, neve, sol, noite) "
+    "usa SEMPRE a ferramenta sequencia, mesmo para uma só coisa, e nunca descrevas isso só em texto. "
+    "Pedidos com fases (depois, a seguir, no fim) = UMA chamada a sequencia com um passo por fase. "
+    "Roupa e ambiente são independentes: só os mudes se o utilizador os pedir."
 )
 _DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
 _agora = datetime.now()
@@ -56,9 +54,6 @@ config_chat = types.GenerateContentConfig(
         listar_documentos_teste,
         ler_documento_teste,
         ler_todos_documentos_teste,
-        mudar_cara,
-        vestir,
-        mudar_ambiente,
         sequencia,
     ],
     system_instruction=system_instruction,
