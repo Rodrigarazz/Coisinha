@@ -17,6 +17,7 @@ from drive_sync import registar_na_drive
 import temporizadores
 import telegram_bot
 import avisos
+import emails
 import face_state
 from face_state import falar, iniciar, sequencia, set_face
 from ver_ecra import ver_ecra
@@ -48,12 +49,16 @@ instrucoes_tempo = (
     "Para temporizadores ('daqui a X') usa criar_temporizador; para alarmes a uma hora do relógio usa criar_alarme. "
     "Usa listar_temporizadores antes de cancelar. Confirma sempre ao utilizador a hora de fim devolvida pela ferramenta."
 )
+instrucoes_email = (
+    "Para e-mails só podes escrever RASCUNHOS com rascunhar_email; não consegues enviar nada. "
+    "Nunca digas que enviaste: diz que o rascunho aguarda aprovação no Telegram. Pede o endereço se não o tiveres."
+)
 instrucoes_data = (
     f"Data e hora de agora: {_DIAS[_agora.weekday()]}-feira, "
     f"{_agora:%d/%m/%Y %H:%M} (hora de Portugal). Usa-a para calcular idades e prazos."
 ).replace("sábado-feira", "sábado").replace("domingo-feira", "domingo")
 system_instruction = "\n\n".join(
-    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_data) if p
+    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_email, instrucoes_data) if p
 )
 
 config_chat = types.GenerateContentConfig(
@@ -66,6 +71,8 @@ config_chat = types.GenerateContentConfig(
         temporizadores.criar_alarme,
         temporizadores.listar_temporizadores,
         temporizadores.cancelar_temporizador,
+        emails.rascunhar_email,
+        emails.listar_rascunhos,
     ],
     system_instruction=system_instruction,
 )
@@ -166,6 +173,7 @@ telegram_bot.estado = _tg_estado
 
 temporizadores.callback = _aviso_tempo
 temporizadores.iniciar()
+emails.carregar()
 telegram_bot.iniciar()
 iniciar()
 print("Coisinha pronta. Usa F8 ou: /ecra [seg] [foco] | /sair")
