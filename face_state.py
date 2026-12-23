@@ -1,6 +1,7 @@
 """Estado da cara da Coisinha. Uso: iniciar(); set_face("pensa"); falar(texto)."""
 import json
 import candidaturas
+import temporizadores
 from typing import TypedDict
 import threading
 import time
@@ -263,6 +264,12 @@ class _H(SimpleHTTPRequestHandler):
             p = self.path.split("?")[0]
             if p == "/estado":
                 self._json(_atual())
+            elif p == "/api/temporizadores":
+                self._json(temporizadores.vista_lista())
+            elif p == "/api/eventos":
+                q = self.path.partition("?")[2]
+                desde = int(q.split("desde=")[1].split("&")[0]) if "desde=" in q and q.split("desde=")[1].split("&")[0].isdigit() else 0
+                self._json(temporizadores.vista_eventos(desde))
             elif p == "/candidaturas":
                 if candidaturas.HTML.exists():
                     self._bytes(candidaturas.HTML.read_bytes())
