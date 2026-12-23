@@ -1,7 +1,12 @@
-﻿.env
+.env
 credentials.json
 token.json
 __pycache__/
 *.py[cod]
 .venv/
 venv/
+candidaturas/
+candidaturas.html
+prints/
+coisinha_crash.log
+*.log
