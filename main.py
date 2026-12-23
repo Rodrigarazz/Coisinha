@@ -18,6 +18,7 @@ import temporizadores
 import telegram_bot
 import avisos
 import emails
+import job_pipeline
 import pc_remoto
 import face_state
 from face_state import falar, iniciar, sequencia, set_face
@@ -78,6 +79,8 @@ config_chat = types.GenerateContentConfig(
         temporizadores.cancelar_temporizador,
         emails.rascunhar_email,
         emails.listar_rascunhos,
+        job_pipeline.listar_candidaturas,
+        job_pipeline.preparar_email_candidatura,
         pc_remoto.ver_pc_principal,
     ],
     system_instruction=system_instruction,
