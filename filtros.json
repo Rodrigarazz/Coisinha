@@ -1,0 +1,7 @@
+{
+  "localizacoes_aceites": ["Lisboa", "Odivelas", "Área Metropolitana de Lisboa", "Híbrido", "Remoto"],
+  "areas_alvo": ["automação", "robótica", "eletrónica", "sistemas embebidos", "mecatrónica", "testes"],
+  "score_minimo": 65,
+  "exigir_aprovacao_humana": true,
+  "proibir_invencao_cv": true
+}
