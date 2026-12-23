@@ -1,21 +1,29 @@
-"""Voz do Coisinha (Fase 2): fala em voz alta, offline, com a voz portuguesa do Windows.
+"""Voz do Coisinha (Fase 2): fala em voz alta; cada frase corre num processo à parte.
 
-Estado: módulo novo. Usa pyttsx3 (SAPI5 no Windows). A boca mexe enquanto o áudio
-toca (e não por estimativa). parar() corta a fala de imediato (F10 no main.py).
-Sem pyttsx3, sem voz portuguesa ou com COISINHA_VOZ=0 cai para a boca com tempo
-estimado (comportamento anterior). Pendente (stub): ouvir (microfone) e vozes
-neuronais online.
+Estado: módulo novo, reescrito após testes no LattePanda (a voz SAPI soava robótica e,
+depois de interromper com F10, o pyttsx3 não voltava a falar). Agora:
+- motor principal: voz neuronal pt-PT do Edge (pacote edge-tts, grátis, precisa de rede)
+- reserva: voz SAPI do Windows (pyttsx3), offline
+- sem nenhum dos dois: boca animada com duração estimada (comportamento antigo)
+- parar() mata o processo que fala: corte imediato, sem estados presos
+COISINHA_VOZ=0 desliga; COISINHA_VOZ_MOTOR=edge|sapi força um motor.
+Pendente (stub): ouvir (microfone).
 """
 import os
 import re
+import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import face_state
 
 MAX_CHARS = 600
-_parar_ev = threading.Event()
+WORKER = Path(os.getenv("COISINHA_VOZ_WORKER", str(Path(__file__).parent / "voz_worker.py")))
 _lock = threading.Lock()  # uma frase de cada vez
-_avisou = False
+_proc: subprocess.Popen | None = None
+_interrompido = False
+_avisos: set[str] = set()
 
 
 def limpar(texto: str) -> str:
@@ -26,48 +34,45 @@ def limpar(texto: str) -> str:
     return re.sub(r"\s+", " ", t).strip()[:MAX_CHARS]
 
 
-def _escolher_voz(eng):
-    """Prefere português de Portugal; aceita qualquer português; senão fica a voz por defeito."""
-    try:
-        vozes = eng.getProperty("voices") or []
-    except Exception:
-        return
-    def info(v):
-        return f"{getattr(v, 'id', '')} {getattr(v, 'name', '')} {getattr(v, 'languages', '')}".lower()
-    for teste in (lambda s: "pt-pt" in s or "helena" in s or "portugal" in s,
-                  lambda s: "portug" in s or "pt-br" in s or "pt_" in s):
-        for v in vozes:
-            if teste(info(v)):
-                eng.setProperty("voice", v.id)
-                return
-
-
 def _avisar(msg: str):
-    global _avisou
-    if not _avisou:
-        _avisou = True
-        print(f"[Voz aviso] {msg} (uso só a boca animada)")
+    if msg not in _avisos:
+        _avisos.add(msg)
+        print(f"[Voz aviso] {msg}")
+
+
+def _motores() -> list[str]:
+    forcado = os.getenv("COISINHA_VOZ_MOTOR", "").strip().lower()
+    return [forcado] if forcado in ("edge", "sapi") else ["edge", "sapi"]
+
+
+def _correr(motor: str, texto: str) -> int:
+    """Lança o worker, espera, devolve o código de saída (-1 se foi interrompido)."""
+    global _proc
+    p = subprocess.Popen([sys.executable, str(WORKER), motor], stdin=subprocess.PIPE,
+                         stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    _proc = p
+    try:
+        _, err = p.communicate(texto.encode("utf-8"))
+    finally:
+        _proc = None
+    if err:
+        _avisar(err.decode("utf-8", "replace").strip().splitlines()[-1][:200])
+    return -1 if _interrompido else p.returncode
 
 
 def _dizer(texto: str):
+    global _interrompido
     with _lock:
-        _parar_ev.clear()
-        try:
-            import pyttsx3
-        except ImportError:
-            _avisar("falta pyttsx3: pip install pyttsx3")
-            face_state.falar(texto)
-            return
-        try:
-            eng = pyttsx3.init()
-            _escolher_voz(eng)
-            eng.setProperty("rate", 175)
-            eng.connect("started-word", lambda name, location, length: eng.stop() if _parar_ev.is_set() else None)
-            face_state.set_face("falar", 90)  # a boca mexe até acabar o áudio
-            eng.say(texto)
-            eng.runAndWait()
-        except Exception as e:  # sem placa de som, sem voz instalada...
-            _avisar(f"voz indisponível ({type(e).__name__})")
+        _interrompido = False
+        face_state.set_face("falar", 90)  # boca a mexer até acabar o áudio
+        codigo = 2
+        for motor in _motores():
+            codigo = _correr(motor, texto)
+            if codigo in (0, -1):
+                break
+            _avisar(f"motor '{motor}' falhou (código {codigo}){': sem rede?' if codigo == 4 else ''}")
+        if codigo not in (0, -1):  # nenhum motor falou
+            _avisar("sem voz disponível: instala edge-tts ou pyttsx3 (uso só a boca animada)")
             face_state.falar(texto)
             return
         face_state.set_face("normal")
@@ -85,5 +90,12 @@ def dizer(texto: str):
 
 
 def parar():
-    """Corta a fala já (F10). Seguro de chamar a qualquer altura."""
-    _parar_ev.set()
+    """Corta a fala já (F10): mata o processo que está a falar."""
+    global _interrompido
+    _interrompido = True
+    p = _proc
+    if p and p.poll() is None:
+        try:
+            p.kill()
+        except OSError:
+            pass
