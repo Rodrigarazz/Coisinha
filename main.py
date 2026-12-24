@@ -17,11 +17,12 @@ from drive_sync import registar_na_drive
 import temporizadores
 import telegram_bot
 import avisos
+import voz
 import emails
 import job_pipeline
 import pc_remoto
 import face_state
-from face_state import falar, iniciar, sequencia, set_face
+from face_state import iniciar, sequencia, set_face
 from ver_ecra import ver_ecra
 
 load_dotenv()
@@ -132,7 +133,7 @@ def processar_ecra(atraso_s: int, foco: str):
                     "Responde de forma curta se houver algo pendente; senão confirma em 1 linha."
                 )
             print(f"\n[Coisinha] {resp_ecra.text}")
-            falar(resp_ecra.text)
+            voz.dizer(resp_ecra.text)
         else:
             set_face("normal")
     except Exception:
@@ -153,6 +154,7 @@ def worker_ecra():
 
 threading.Thread(target=worker_ecra, daemon=True).start()
 keyboard.add_hotkey("f8", on_f8)
+keyboard.add_hotkey("f10", voz.parar)  # corta a fala já
 
 def _aviso_tempo(ev: dict):
     txt = f"{'(atrasado) ' if ev['atrasado'] else ''}Acabou: {ev['rotulo']}!"
@@ -160,7 +162,7 @@ def _aviso_tempo(ev: dict):
     set_face("alerta", 15)
     avisos.apitar(4)
     avisos.popup(txt, "Coisinha ⏰")
-    falar(txt)
+    voz.dizer(txt)
     gravar_log_async(f"[Temporizador] {txt}")
     telegram_bot.enviar(f"⏰ {txt}")
 
@@ -185,7 +187,7 @@ temporizadores.iniciar()
 emails.carregar()
 telegram_bot.iniciar()
 iniciar()
-print("Coisinha pronta. Usa F8 ou: /ecra [seg] [foco] | /sair")
+print("Coisinha pronta. Usa F8 (ecrã), F10 (calar) ou: /ecra [seg] [foco] | /sair")
 gravar_log_async("Sessão iniciada.")
 
 try:
@@ -212,7 +214,7 @@ try:
             continue
 
         print(f"Coisinha: {resposta.text}")
-        falar(resposta.text)
+        voz.dizer(resposta.text)
         gravar_log_async(f"Tu: {msg} | Coisinha: {resposta.text}")
 finally:
     try:
