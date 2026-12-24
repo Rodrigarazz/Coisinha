@@ -13,7 +13,7 @@ Segurança:
 - fala HTTP simples: usa-o só na rede local ou, melhor, por Tailscale (cifrado),
   definindo AGENTE_HOST para o IP do Tailscale
 
-Uso:  AGENTE_SEGREDO=...  python agente_pc.py     (porta AGENTE_PORTA, defeito 8770)
+Uso:  python agente_pc.py   (AGENTE_SEGREDO vem do ficheiro .env ao lado deste script, ou do ambiente)
 """
 import hmac
 import io
@@ -181,7 +181,23 @@ def servir(host: str, porta: int, segredo: str) -> ThreadingHTTPServer:
     return ThreadingHTTPServer((host, porta), _H)
 
 
+def carregar_env():
+    """Lê o ficheiro .env ao lado deste script (KEY=valor) sem sobrepor variáveis já definidas."""
+    caminho = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            for linha in f:
+                linha = linha.strip()
+                if not linha or linha.startswith("#") or "=" not in linha:
+                    continue
+                k, _, v = linha.partition("=")
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    except OSError:
+        pass
+
+
 if __name__ == "__main__":
+    carregar_env()
     segredo = os.getenv("AGENTE_SEGREDO", "")
     if len(segredo) < 16:
         sys.exit("Define AGENTE_SEGREDO com pelo menos 16 caracteres (ex.: gera com: python -c \"import secrets;print(secrets.token_urlsafe(24))\").")
