@@ -333,4 +333,4 @@ def iniciar():
         print(f"[Cara aviso] Não consegui abrir a porta {PORTA}: {e}")
         return
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    print(f"[Cara] abre http://127.0.0.1:{PORTA}  (tecla D = botões de teste)")
+    print(f"[Cara] abre http://127.0.0.1:{PORTA}  (acrescenta ?debug=1 ao endereço para o painel de testes)")
