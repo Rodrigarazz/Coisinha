@@ -1,7 +1,7 @@
 """Agente de captura do PC PRINCIPAL (corre neste PC, não no LattePanda).
 
 Estado: módulo novo (Fase 2). Servidor mínimo (stdlib + mss + pillow) que devolve
-UMA captura de ecrã quando o Coisinha a pede. Não há streaming, nem controlo do
+UMA captura de ecrã quando o Coisinha a pede (por defeito do monitor onde está o rato). Não há streaming, nem controlo do
 rato/teclado, nem gravação em disco.
 
 Segurança:
@@ -46,17 +46,58 @@ def titulo_janela() -> str | None:
         return None
 
 
-def capturar_jpeg(monitor: int = 1) -> bytes:
+def posicao_rato() -> tuple[int, int] | None:
+    """Posição do cursor em pixéis do ecrã virtual (Windows). None se não der para saber."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)   # coordenadas reais, sem escala
+        except (OSError, AttributeError):
+            pass
+        p = wintypes.POINT()
+        if ctypes.windll.user32.GetCursorPos(ctypes.byref(p)):
+            return p.x, p.y
+    except (ImportError, AttributeError, OSError):
+        pass
+    return None
+
+
+def indice_monitor_em(x: int, y: int, monitores: list) -> int:
+    """Índice (1..n, como no mss) do monitor que contém o ponto; 1 se nenhum contiver."""
+    for i, m in enumerate(monitores):
+        if i == 0:
+            continue   # 0 = todos os monitores juntos
+        if m["left"] <= x < m["left"] + m["width"] and m["top"] <= y < m["top"] + m["height"]:
+            return i
+    return 1
+
+
+def escolher_monitor(pedido: str, monitores: list) -> int:
+    """'rato' (defeito) = monitor onde está o cursor; 'todos' = 0; número = esse monitor."""
+    pedido = (pedido or "rato").strip().lower()
+    if pedido == "todos":
+        return 0
+    if pedido.isdigit():
+        n = int(pedido)
+        return n if 0 < n < len(monitores) else 1
+    pos = posicao_rato()
+    return indice_monitor_em(pos[0], pos[1], monitores) if pos else 1
+
+
+def capturar_jpeg(pedido: str = "rato") -> tuple[bytes, int]:
+    """Devolve (jpeg, monitor usado)."""
     from mss import MSS
     from PIL import Image
     with MSS() as sct:
-        m = sct.monitors[monitor if 0 < monitor < len(sct.monitors) else 1]
+        mon = escolher_monitor(pedido, sct.monitors)
+        m = sct.monitors[mon]
         s = sct.grab(m)
         img = Image.frombytes("RGB", s.size, s.bgra, "raw", "BGRX")
     img.thumbnail((MAX_LARGURA, MAX_LARGURA))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=80)
-    return out.getvalue()
+    return out.getvalue(), mon
 
 
 def palavras_bloqueio() -> list[str]:
@@ -78,8 +119,10 @@ class _H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _resp(self, code, corpo=b"", tipo="text/plain; charset=utf-8"):
+    def _resp(self, code, corpo=b"", tipo="text/plain; charset=utf-8", extra=None):
         self.send_response(code)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header("Content-Type", tipo)
         self.send_header("Content-Length", str(len(corpo)))
         self.send_header("Cache-Control", "no-store")
@@ -110,10 +153,11 @@ class _H(BaseHTTPRequestHandler):
             if motivo:
                 print(f"[Agente] captura recusada: janela sensível ({motivo})")
                 return self._resp(403, f"janela sensível: {motivo}".encode())
-            mon = int(q.split("monitor=")[1].split("&")[0]) if "monitor=" in q and q.split("monitor=")[1].split("&")[0].isdigit() else 1
-            jpg = capturar_jpeg(mon)
-            print(f"[Agente] captura enviada ({len(jpg) // 1024} KB)")
-            self._resp(200, jpg, "image/jpeg")
+            pedido = q.split("monitor=")[1].split("&")[0] if "monitor=" in q else "rato"
+            pedido = pedido if pedido in ("rato", "todos") or pedido.isdigit() else "rato"
+            jpg, mon = capturar_jpeg(pedido)
+            print(f"[Agente] captura enviada: monitor {mon or 'todos'} ({pedido}), {len(jpg) // 1024} KB")
+            self._resp(200, jpg, "image/jpeg", {"X-Monitor": str(mon)})
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:
