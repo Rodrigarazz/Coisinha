@@ -23,11 +23,41 @@ def _roupas(t: str) -> list[str]:
     r = []
     if re.search(r"\bgorro\b", t):
         r.append("gorro")
-    if re.search(r"\boculos (de )?(professor|prof)\b|\bde professor\b", t):
-        r.append("oculos_professor")
-    if re.search(r"\boculos (de )?sol\b|\boculos escuros?\b|\bde sol\b", t):
+    sol = re.search(r"\boculos (de |do |da )?(sol|escuros?)\b|\bde sol\b", t)
+    prof = re.search(r"\boculos (de |do |da )?(professor|prof)\b|\bde professor\b", t)
+    if sol:
         r.append("oculos_sol")
+    if prof or (not sol and re.search(r"\boculos\b", t)):   # "óculos" simples = os de professor
+        r.append("oculos_professor")
     return r
+
+
+_EXPRESSOES = {
+    "pensa": r"pensativ[oa]|pensar|a pensar|pensa",
+    "falar": r"a falar|falar|fala",
+    "sorriso": r"sorri\w*|feliz|contente",
+    "dormir": r"dorm\w+|sono",
+    "musica": r"musica",
+    "surpresa": r"surpres[oa]|surpreendid[oa]",
+    "preocupado": r"preocupad[oa]",
+    "confuso": r"confus[oa]",
+    "bocejo": r"bocej\w+",
+    "pisca": r"pisca\w*",
+    "orgulho": r"orgulhos[oa]|orgulho",
+    "foco": r"foco|concentrad[oa]",
+    "ouvir": r"a ouvir|ouvir",
+    "alerta": r"alerta",
+}
+_VERBO_EXPR = re.compile(r"\b(poe|mete|faz|coloca|quero|agora|cara|sorri|dorme|boceja|pisca|fica|ficar)\b")
+
+
+def _expressao(t: str):
+    if not _VERBO_EXPR.search(t) or _TIRAR.search(t):
+        return None
+    for est, pad in _EXPRESSOES.items():
+        if re.search(rf"\b({pad})\b", t):
+            return est
+    return None
 
 
 def tentar(texto: str):
@@ -43,7 +73,8 @@ def tentar(texto: str):
     t_amb = re.sub(r"\boculos (de )?(sol|escuros?)\b|\bde sol\b", " ", t)
     amb = [a for k, a in _AMBIENTES.items() if re.search(rf"\b{k}\b", t_amb)]
     roupas = _roupas(t)
-    if not amb and not roupas:
+    expr = None if (tirar or "oculos" in t_amb) else _expressao(t)
+    if not amb and not roupas and not expr:
         return None
     if len(amb) > 1:
         return None
@@ -61,4 +92,7 @@ def tentar(texto: str):
     if amb:
         face_state.set_look(None, "" if tirar else amb[0])
         partes.append(("sem " if tirar else "") + amb[0])
+    if expr:
+        face_state.set_face(expr, 8.0, _forcar=True)
+        partes.append("cara " + expr)
     return "Pronto: " + ", ".join(partes) + "."

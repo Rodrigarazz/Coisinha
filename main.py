@@ -173,8 +173,13 @@ def _tg_texto(texto: str) -> str:
     if local:
         gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha(local): {local}")
         return local
-    with lock_chat:
-        r = chat.send_message(texto)
+    set_face("pensa", 30)
+    try:
+        with lock_chat:
+            r = chat.send_message(texto)
+    finally:
+        if face_state._estado["estado"] == "pensa":
+            set_face("normal")
     gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha: {r.text}")
     return r.text
 

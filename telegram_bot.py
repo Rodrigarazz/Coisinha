@@ -133,7 +133,10 @@ def _mensagem(m: dict):
         try:
             enviar(on_texto(t) or "(sem resposta)")
         except Exception as e:
-            enviar(f"Erro: {type(e).__name__}")
+            nome = type(e).__name__
+            dica = " (o Gemini deu erro do lado dele, costuma passar: tenta outra vez)" if nome in ("ServerError", "APIError", "ClientError") else ""
+            print(f"[Telegram aviso] erro ao tratar mensagem: {nome}: {e}")
+            enviar(f"Erro: {nome}{dica}")
 
 
 def _processar(u: dict):
