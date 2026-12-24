@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<title>Coisinha — HUD Preview (Limpo)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* [BLOCO: VARIAVEIS_TEMA] */
+:root{
+  --bg:#06090f;
+  --panel:rgba(12,18,30,.78);
+  --panel-border:rgba(56,189,248,.24);
+  --accent:#38bdf8;
+  --ok:#34d399;
+  --err:#f87171;
+  --text:#e2e8f0;
+  --muted:#94a3b8;
+  --fade:.3s;
+  --bounce:cubic-bezier(.34,1.56,.64,1);
+}
+*{box-sizing:border-box}
+html,body{
+  margin:0;height:100%;background:radial-gradient(circle at 50% 15%,#0f1b2d 0%,var(--bg) 70%);
+  color:var(--text);font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden;
+}
+
+/* [BLOCO: PALCO_HUD] */
+#app{
+  display:flex;flex-direction:column;height:100vh;width:100vw;padding:10px;gap:8px;
+}
+#stage{
+  position:relative;flex:1;min-height:0;border-radius:14px;overflow:hidden;
+  border:1px solid var(--panel-border);
+  background:linear-gradient(180deg,rgba(10,16,28,.95),rgba(5,8,15,.98));
+  box-shadow:0 0 36px rgba(0,0,0,.65),inset 0 0 30px rgba(56,189,248,.06);
+}
+#stage::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
+  background-image:linear-gradient(rgba(56,189,248,.04) 1px,transparent 1px),
+                   linear-gradient(90deg,rgba(56,189,248,.04) 1px,transparent 1px);
+  background-size:28px 28px;
+}
+
+/* [BLOCO: CABECALHO_STATUS] */
+.topbar{
+  position:relative;z-index:5;display:flex;align-items:center;justify-content:space-between;
+  padding:8px 12px;border-bottom:1px solid rgba(56,189,248,.16);
+  background:rgba(4,8,16,.72);backdrop-filter:blur(6px);font-size:12px;
+}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.08em}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok);transition:.25s}
+#stage[data-state="pensa"] .dot{background:var(--accent);box-shadow:0 0 12px var(--accent);animation:pulse 1s infinite}
+#stage[data-state="ouvir"] .dot,#stage[data-state="ver"] .dot{background:#a78bfa;box-shadow:0 0 12px #a78bfa}
+#stage[data-state="erro"] .dot,#stage[data-state="alerta"] .dot{background:var(--err);box-shadow:0 0 12px var(--err);animation:pulse .5s infinite}
+.badges{display:flex;gap:6px;align-items:center}
+.badge{
+  padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid var(--panel-border);
+  background:rgba(56,189,248,.08);color:var(--accent);
+}
+.badge.mode-live{border-color:rgba(52,211,153,.4);color:var(--ok);background:rgba(52,211,153,.08)}
+
+/* [BLOCO: LAYOUT_LATERAL] */
+.layout{
+  position:relative;z-index:3;display:grid;grid-template-columns:1fr 290px;gap:10px;
+  height:calc(100% - 37px);padding:10px;transition:transform .45s var(--bounce);
+}
+#stage[data-side="left"] .layout{grid-template-columns:290px 1fr}
+#stage[data-side="left"] .face-zone{order:2}
+#stage[data-side="left"] .side-zone{order:1}
+#stage[data-side="center"] .layout{grid-template-columns:1fr}
+#stage[data-side="center"] .side-zone{display:none}
+
+/* [BLOCO: ZONA_CARA] */
+.face-zone{
+  position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--panel-border);
+  background:#111827;display:flex;align-items:center;justify-content:center;
+}
+#face-wrap{
+  position:relative;width:100%;height:100%;overflow:hidden;transform-origin:50% 85%;
+  transition:filter .3s ease,transform .35s var(--bounce);
+}
+#face-wrap.pop{animation:pop .42s var(--bounce)}
+#stage[data-state="erro"] #face-wrap{animation:shake .38s ease}
+#stage[data-state="pensa"] #face-wrap{filter:saturate(1.1) brightness(1.03)}
+#stage[data-state="alerta"] .face-zone{box-shadow:inset 0 0 28px rgba(248,113,113,.38);border-color:rgba(248,113,113,.55)}
+
+.cam{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  opacity:0;transition:opacity var(--fade) ease;
+}
+.cam.on{opacity:1}
+
+#face-fallback{
+  position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 45%,#17253a 0%,#0b1120 75%);color:var(--accent);
+  gap:6px;text-align:center;padding:16px;
+}
+#face-fallback.on{display:flex}
+#face-fallback .big{font-size:38px}
+#face-fallback small{color:var(--muted)}
+
+.face-hud-bottom{
+  position:absolute;left:10px;right:10px;bottom:10px;z-index:4;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:6px 10px;border-radius:10px;
+  background:rgba(4,8,16,.76);border:1px solid rgba(56,189,248,.22);backdrop-filter:blur(6px);
+  font-size:12px;
+}
+.wave{display:flex;align-items:center;gap:3px;height:16px;opacity:.25;transition:.2s}
+#stage[data-state="falar"] .wave,#stage[data-state="ouvir"] .wave{opacity:1}
+.wave i{display:block;width:3px;height:6px;background:var(--accent);border-radius:2px}
+#stage[data-state="falar"] .wave i{animation:wave .55s infinite ease-in-out}
+#stage[data-state="ouvir"] .wave i{background:#a78bfa;animation:wave .8s infinite ease-in-out}
+.wave i:nth-child(2){animation-delay:.1s}.wave i:nth-child(3){animation-delay:.2s}.wave i:nth-child(4){animation-delay:.3s}
+
+/* ambiente */
+.tinta{position:absolute;inset:0;opacity:0;transition:opacity .65s ease;pointer-events:none;z-index:3}
+.tinta.on{opacity:1}
+#t_noite{background:rgba(12,20,70,.42)}
+#t_chuva{background:rgba(40,60,95,.22)}
+#t_neve{background:rgba(190,210,240,.14)}
+#t_sol{background:radial-gradient(circle at 88% 8%,rgba(255,232,150,.55),rgba(255,205,90,.12) 42%,transparent 68%)}
+#amb{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+.tinta{z-index:2}
+.face-hud-bottom{z-index:5}
+
+/* [BLOCO: PAINEIS_LATERAIS] */
+.prog-wrap{height:6px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
+.prog-bar{height:100%;width:0%;background:var(--accent);transition:width .35s ease}
+.prog-bar.warn{background:#fbbf24}
+.prog-bar.err{background:var(--err)}
+.side-zone{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden}
+.card{
+  background:var(--panel);border:1px solid var(--panel-border);border-radius:10px;
+  padding:9px 10px;display:flex;flex-direction:column;gap:6px;
+}
+.card h3{
+  margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);
+  display:flex;justify-content:space-between;align-items:center;
+}
+.list{display:flex;flex-direction:column;gap:5px;max-height:110px;overflow:auto}
+.item{
+  font-size:11.5px;padding:5px 7px;border-radius:6px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);
+  display:flex;justify-content:space-between;gap:8px;
+}
+.item b{color:#fff}.item span{color:var(--muted);white-space:nowrap}
+.item.alerta{border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.1)}
+.btn-row{display:flex;gap:6px}
+.act{
+  flex:1;padding:6px 8px;border-radius:6px;border:1px solid var(--panel-border);
+  background:rgba(56,189,248,.12);color:var(--text);font-size:11px;cursor:pointer;
+}
+.act.ok{border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.14);color:#d1fae5}
+.act.no{border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.14);color:#fee2e2}
+
+/* [BLOCO: PAINEL_TESTES] */
+#controls{
+  display:flex;flex-wrap:wrap;gap:5px;padding:8px 10px;border-radius:12px;
+  background:var(--panel);border:1px solid var(--panel-border);font-size:11px;
+}
+#controls .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding-right:8px;border-right:1px solid rgba(255,255,255,.08)}
+#controls .lbl{color:var(--muted);font-weight:600;margin-right:2px}
+#controls button{
+  padding:4px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.06);color:var(--text);cursor:pointer;font-size:11px;
+}
+#controls button:hover{border-color:var(--accent);background:rgba(56,189,248,.18)}
+
+/* [BLOCO: ANIMACOES] */
+@keyframes pop{0%{transform:scale(.982)}60%{transform:scale(1.015)}100%{transform:scale(1)}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes wave{0%,100%{height:5px}50%{height:15px}}
+
+@media (prefers-reduced-motion:reduce){
+  :root{--fade:.01s}
+  *{animation:none!important;transition:none!important}
+}
+/* Transição estilo morango (spring + zoom + blur leve) */
+.face-zone, .side-zone {
+  transition: transform .52s cubic-bezier(.22, 1.32, .36, 1),
+              filter .38s ease,
+              opacity .35s ease;
+  will-change: transform, filter, opacity;
+}
+#stage.tx-out .face-zone {
+  transform: scale(.93) translateX(-14px);
+  filter: blur(5px) brightness(.85);
+  opacity: .55;
+}
+#stage.tx-out .side-zone {
+  transform: translateX(22px) scale(.97);
+  filter: blur(4px);
+  opacity: .35;
+}
+#stage.tx-in .face-zone {
+  animation: txPopFace .55s cubic-bezier(.22, 1.32, .36, 1);
+}
+#stage.tx-in .side-zone {
+  animation: txSlideSide .48s cubic-bezier(.22, 1.25, .36, 1);
+}
+@keyframes txPopFace {
+  0%   { transform: scale(1.06) translateY(6px); filter: blur(4px); }
+  100% { transform: scale(1) translateY(0); filter: blur(0); }
+}
+@keyframes txSlideSide {
+  0%   { transform: translateX(28px) scale(.96); opacity: .2; }
+  100% { transform: translateX(0) scale(1); opacity: 1; }
+}
+
+</style>
+</head>
+<body>
+<div id="app">
+    <!-- [BACKUP_VIDEO_STINGER] Colocar ficheiros em cara/videos/ (ex: stinger_bambu.webm, stinger_mecanica.webm)
+<video id="stinger-video" preload="none" muted playsinline
+  style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:21;opacity:0"></video>
+-->
+  <div id="stage" data-state="normal" data-side="right">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>COISINHA HUD <span id="lbl-state" style="color:var(--accent)">normal</span></div>
+      <div class="badges">
+        <span class="badge" id="lbl-amb">amb: —</span>
+        <span class="badge" id="lbl-mode">MOCK</span>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div class="face-zone">
+        <div id="face-wrap">
+          <div id="face-fallback">
+            <div class="big" id="fb-emoji">🙂</div>
+            <div id="fb-txt">normal</div>
+            <small>A usar fallback (verifica caminho cara/caras/*.jpg)</small>
+          </div>
+        </div>
+        <div class="tinta" id="t_noite"></div>
+        <div class="tinta" id="t_chuva"></div>
+        <div class="tinta" id="t_neve"></div>
+        <div class="tinta" id="t_sol"></div>
+        <canvas id="amb" width="800" height="480"></canvas>
+        <div class="face-hud-bottom">
+          <span id="lbl-msg">À espera de comando…</span>
+          <div class="wave"><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+
+      <aside class="side-zone">
+        <div class="card" id="card-bambu" data-status="idle">
+          <h3>Bambu Lab <span id="bambu-estado">idle</span></h3>
+          <div class="item"><b id="bambu-job">Sem tarefa</b><span id="bambu-eta">—</span></div>
+          <div class="prog-wrap"><div class="prog-bar" id="bambu-barra" style="width:0%"></div></div>
+          <div class="item"><span>Progresso</span><span id="bambu-pct">0%</span></div>
+        </div>
+        <div class="card">
+          <h3>Temporizadores <span id="cnt-timers">0</span></h3>
+          <div class="list" id="lista-timers"></div>
+        </div>
+        <div class="card">
+          <h3>Eventos / Alertas <span id="cnt-ev">0</span></h3>
+          <div class="list" id="lista-eventos"></div>
+        </div>
+        <div class="card">
+          <h3>Candidaturas <span id="cnt-cand">0</span></h3>
+          <div class="list" id="lista-cand"></div>
+        </div>
+        <div class="card">
+          <h3>Aprovação / Ecrã</h3>
+          <div class="item"><b>Telegram</b><span>aguarda OK</span></div>
+          <div class="btn-row">
+            <button class="act ok" onclick="simAcao('Aprovado')">Aprovar</button>
+            <button class="act no" onclick="simAcao('Recusado')">Recusar</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="controls"></div>
+  <canvas id="stinger" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:20;opacity:0"></canvas>
+</div>
+
+<script>
+/* [BLOCO: CONFIG_CONTRATO] */
+let stingerRaf = 0;
+
+function somStinger(tipo){
+  try{
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = tipo === 'mecanica' ? 'triangle' : 'sine';
+    const now = ctx.currentTime;
+    o.frequency.setValueAtTime(tipo === 'mecanica' ? 160 : 520, now);
+    o.frequency.exponentialRampToValueAtTime(tipo === 'mecanica' ? 75 : 220, now + 0.18);
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(now); o.stop(now + 0.23);
+    setTimeout(()=>ctx.close(), 300);
+  }catch(_){}
+}
+
+function rodarStinger(tipo, onMeio){
+    /* [SLOT_STINGER_VIDEO]
+ * Futuro (quando tiveres os vídeos finais):
+ * - Tentar reproduzir cara/videos/stinger_${tipo}.webm (ou .mp4).
+ * - Disparar onMeio() no ponto de corte (ex.: 50% da duração ou timeupdate).
+ * - Se falhar/não existir, cai automaticamente no rodarStinger() em Canvas.
+ */
+const STINGER_VIDEOS = {
+  // bambu: 'cara/videos/stinger_bambu.webm',
+  // mecanica: 'cara/videos/stinger_mecanica.webm',
+};
+
+function dispararTransicao(tipo, origem = 'local', onMeio){
+  // Regra Telegram: fora do ecrã/em chat remoto, executa direto sem animação nem áudio
+  if (origem === 'telegram') {
+    onMeio?.();
+    return;
+  }
+
+  const src = STINGER_VIDEOS[tipo];
+  const vid = document.getElementById('stinger-video');
+  if (src && vid) {
+    vid.src = src;
+    vid.style.opacity = '1';
+    vid.currentTime = 0;
+    let meioFeito = false;
+    const onTime = () => {
+      if (!meioFeito && vid.duration && vid.currentTime >= vid.duration * 0.5) {
+        meioFeito = true;
+        onMeio?.();
+      }
+    };
+    vid.addEventListener('timeupdate', onTime, { passive: true });
+    vid.onended = () => {
+      vid.removeEventListener('timeupdate', onTime);
+      if (!meioFeito) onMeio?.();
+      vid.style.opacity = '0';
+    };
+    vid.play().catch(() => {
+      vid.removeEventListener('timeupdate', onTime);
+      vid.style.opacity = '0';
+      rodarStinger(tipo, onMeio);
+    });
+    return;
+  }
+
+  rodarStinger(tipo, onMeio);
+}
+  const c = $('stinger');
+  if (!c) { onMeio?.(); return; }
+  cancelAnimationFrame(stingerRaf);
+
+  const r = stage.getBoundingClientRect();
+  const w = Math.max(1, Math.round(r.width));
+  const h = Math.max(1, Math.round(r.height));
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+
+  somStinger(tipo);
+  c.style.opacity = '1';
+
+  const dur = 760;
+  const t0 = performance.now();
+  let disparouMeio = false;
+
+  const fios = Array.from({length: 18}, (_, i)=>({
+    x: (i + 0.5) * (w / 18),
+    spd: 0.75 + (i % 5) * 0.14,
+    cor: i % 3 === 0 ? '#34d399' : (i % 3 === 1 ? '#38bdf8' : '#fbbf24'),
+    esp: 4 + (i % 3) * 2
+  }));
+
+  const gears = [
+    { side: -1, y: h * 0.32, rad: Math.min(w,h) * 0.28, dentes: 10, cor: '#38bdf8' },
+    { side:  1, y: h * 0.62, rad: Math.min(w,h) * 0.32, dentes: 12, cor: '#f59e0b' },
+    { side: -1, y: h * 0.78, rad: Math.min(w,h) * 0.22, dentes: 8,  cor: '#34d399' },
+  ];
+
+  function drawGear(x, y, rad, dentes, ang, cor){
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#0b1220';
+    ctx.strokeStyle = cor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < dentes; i++){
+      const a0 = (i / dentes) * Math.PI * 2;
+      const a1 = a0 + (Math.PI / dentes) * 0.45;
+      const a2 = a0 + (Math.PI / dentes);
+      const rIn = rad * 0.76;
+      const rOut = rad;
+      if (i === 0) ctx.moveTo(Math.cos(a0)*rIn, Math.sin(a0)*rIn);
+      ctx.lineTo(Math.cos(a0)*rOut, Math.sin(a0)*rOut);
+      ctx.lineTo(Math.cos(a1)*rOut, Math.sin(a1)*rOut);
+      ctx.lineTo(Math.cos(a1)*rIn, Math.sin(a1)*rIn);
+      ctx.lineTo(Math.cos(a2)*rIn, Math.sin(a2)*rIn);
+    }
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,0,rad*0.26,0,Math.PI*2); ctx.fillStyle = cor; ctx.fill();
+    ctx.restore();
+  }
+
+  const frame = (now)=>{
+    const p = Math.min(1, (now - t0) / dur);
+    // curva sobe até 1 no meio (0.5) e desce até 0 no fim
+    const cover = p < 0.5 ? (p / 0.5) : (1 - (p - 0.5) / 0.5);
+    const ease = cover < 0.5 ? 2*cover*cover : 1 - Math.pow(-2*cover+2, 2)/2;
+
+    ctx.clearRect(0, 0, w, h);
+
+    if (tipo === 'bambu'){
+      ctx.fillStyle = 'rgba(5,10,18,.55)';
+      ctx.fillRect(0, 0, w, h * ease);
+      fios.forEach(f=>{
+        const len = h * (0.25 + ease * 0.95);
+        const yTop = -h * (1 - ease) + (f.spd - 1) * 90;
+        ctx.strokeStyle = f.cor;
+        ctx.lineWidth = f.esp;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(f.x, yTop);
+        ctx.lineTo(f.x, yTop + len);
+        ctx.stroke();
+      });
+    } else {
+      ctx.fillStyle = `rgba(6,10,18,${0.82 * ease})`;
+      ctx.fillRect(0, 0, w, h);
+      gears.forEach((g, idx)=>{
+        const travel = (w * 0.58 + g.rad) * (1 - ease);
+        const gx = g.side < 0 ? (-g.rad*0.35 + (w*0.52 - travel)) : (w + g.rad*0.35 - (w*0.52 - travel));
+        const ang = (p * 7 + idx) * g.side;
+        drawGear(gx, g.y, g.rad, g.dentes, ang, g.cor);
+      });
+    }
+
+    if (!disparouMeio && p >= 0.5){
+      disparouMeio = true;
+      onMeio?.();
+    }
+
+    if (p < 1){
+      stingerRaf = requestAnimationFrame(frame);
+    } else {
+      ctx.clearRect(0, 0, w, h);
+      c.style.opacity = '0';
+    }
+  };
+
+  stingerRaf = requestAnimationFrame(frame);
+}
+const ESTADOS = [
+  'normal','ouvir','pensa','ver','foco','erro','feito','dormir','musica','alerta',
+  'confuso','falar','sorriso','oculos','orgulho','bocejo','pisca','surpresa','preocupado','fechado',
+  'gorro','oculos_sol','oculos_prof','oculos_prof_gorro','oculos_sol_gorro'
+];
+const MAPA_IMG = {
+  normal:'normal',ouvir:'ouvir',pensa:'pensa',ver:'foco',foco:'foco',erro:'preocupado',
+  feito:'orgulho',dormir:'fechado',musica:'musica',alerta:'surpresa',confuso:'confuso',
+  falar:'aberta',sorriso:'sorriso',oculos:'oculos',orgulho:'orgulho',bocejo:'bocejo',
+  pisca:'pisca',surpresa:'surpresa',preocupado:'preocupado',fechado:'fechado',
+  gorro:'DeGorro',
+  oculos_sol:'DeOculosEscurosMaisTransparentes',
+  oculos_prof:'DeOculosProfessor',
+  oculos_prof_gorro:'DeOculosProfessorEGorro',
+  oculos_sol_gorro:'DeOculosEscurosMaisTransparentesEGorro'
+};
+const GATILHOS_VISUAIS = {
+  brutal:     { estado: 'oculos_sol',       msg: 'Brutal! Modo óculos escuros' },
+  aborrecido: { estado: 'bocejo',           msg: 'Modo tédio / bocejo' },
+  sol_oculos: { estado: 'oculos_sol',       amb: 'sol', msg: 'Sol forte -> óculos escuros' },
+  frio_gorro: { estado: 'gorro',            amb: 'neve', msg: 'Frio / neve -> gorro' },
+  prof_mode:  { estado: 'oculos_prof_gorro',msg: 'Modo professor de gorro' }
+};
+const EMOJI_FB = {
+  normal:'🙂',ouvir:'👂',pensa:'🤔',ver:'👀',foco:'🎯',erro:'⚠️',feito:'✅',
+  dormir:'😴',musica:'🎧',alerta:'🚨',confuso:'😕',falar:'🗣️',sorriso:'😁',
+  oculos:'😎',orgulho:'😏',bocejo:'🥱',pisca:'😉',surpresa:'😲',preocupado:'😬',fechado:'😌'
+};
+const AMBIENTES = ['','chuva','neve','sol','noite'];
+const POSICOES = ['left','center','right'];
+
+const $ = id => document.getElementById(id);
+const stage = $('stage');
+let imgs = {}, atualImg = '', estadoAtual = 'normal';
+let ambienteAtual = '', talkTimer = null, modoLive = false;
+
+/* [BLOCO: CARREGAR_IMAGENS] */
+function tentarCarregar(src){
+  return new Promise(res=>{
+    const i = new Image();
+    i.onload = ()=>res(i);
+    i.onerror = ()=>res(null);
+    i.src = src;
+  });
+}
+
+const EXT_POR_NOME = {
+  DeOculosProfessor: ['jpeg', 'jpg', 'png'],
+  DeOculosProfessorEGorro: ['jpeg', 'jpg', 'png'],
+  DeOculosEscurosMaisTransparentesEGorro: ['jpeg', 'jpg', 'png'],
+};
+
+async function carregarAssets(){
+  const unicos = [...new Set(Object.values(MAPA_IMG))];
+  for (const n of unicos){
+    const exts = EXT_POR_NOME[n] || ['jpg', 'jpeg', 'png'];
+    let el = null;
+    for (const ext of exts){
+      el = await tentarCarregar(`cara/caras/${n}.${ext}`)
+        || await tentarCarregar(`caras/${n}.${ext}`)
+        || await tentarCarregar(`cara/personagem/${n}.${ext}`)
+        || await tentarCarregar(`personagem/${n}.${ext}`);
+      if (el) break;
+    }
+    if (el){
+      el.className = 'cam';
+      el.alt = n;
+      $('face-wrap').appendChild(el);
+      imgs[n] = el;
+    }
+  }
+  mostrarImagem('normal');
+}
+
+/* [BLOCO: APLICAR_ESTADO] */
+function trocarVista(side, estado, msg){
+  if (stage.classList.contains('tx-out')) return;
+  stage.classList.add('tx-out');
+  setTimeout(()=>{
+    definirPosicao(side);
+    if (estado) aplicarEstadoHUD(estado, msg || `vista: ${side}`);
+    stage.classList.remove('tx-out');
+    stage.classList.add('tx-in');
+    setTimeout(()=>stage.classList.remove('tx-in'), 580);
+  }, 200);
+}
+function mostrarImagem(nome){
+  if (imgs[atualImg]) imgs[atualImg].classList.remove('on');
+  const alvo = imgs[nome] ? nome : (imgs['normal'] ? 'normal' : '');
+  if (alvo){
+    imgs[alvo].classList.add('on');
+    $('face-fallback').classList.remove('on');
+    atualImg = alvo;
+  } else {
+    $('face-fallback').classList.add('on');
+    $('fb-emoji').textContent = EMOJI_FB[estadoAtual] || '🙂';
+    $('fb-txt').textContent = estadoAtual;
+  }
+}
+
+function aplicarEstadoHUD(e, msg){
+  estadoAtual = ESTADOS.includes(e) ? e : 'normal';
+  stage.dataset.state = estadoAtual;
+  $('lbl-state').textContent = estadoAtual;
+  if (msg) $('lbl-msg').textContent = msg;
+
+  const w = $('face-wrap');
+  w.classList.remove('pop'); void w.offsetWidth; w.classList.add('pop');
+
+  clearInterval(talkTimer); talkTimer = null;
+  if (estadoAtual === 'falar'){
+    const seq = ['meia','aberta','meia','normal'];
+    let k = 0;
+    talkTimer = setInterval(()=>mostrarImagem(seq[k++ % seq.length]), 130);
+  } else {
+    mostrarImagem(MAPA_IMG[estadoAtual] || 'normal');
+  }
+}
+
+function definirPosicao(side){
+  stage.dataset.side = side;
+}
+
+/* [BLOCO: AMBIENTE_PARTICULAS] */
+let raf = 0, parts = [];
+function definirAmbiente(a){
+  ambienteAtual = AMBIENTES.includes(a) ? a : '';
+  $('lbl-amb').textContent = `amb: ${ambienteAtual || '—'}`;
+  ['noite','chuva','neve','sol'].forEach(k=>$('t_'+k).classList.toggle('on', k === ambienteAtual));
+  cancelAnimationFrame(raf);
+
+  const canvas = $('amb');
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(rect.width || 800));
+  const h = Math.max(1, Math.round(rect.height || 480));
+  canvas.width = w;
+  canvas.height = h;
+
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,w,h);
+
+  if (ambienteAtual === 'sol' && !['alerta','erro','dormir'].includes(estadoAtual)) {
+    aplicarEstadoHUD('oculos_sol', 'Ambiente sol -> óculos escuros');
+  } else if (ambienteAtual === 'neve' && !['alerta','erro','dormir'].includes(estadoAtual)) {
+    aplicarEstadoHUD('gorro', 'Ambiente neve -> gorro');
+  }
+
+  if (!ambienteAtual || ambienteAtual === 'sol') return;
+  const R = Math.random;
+  if (ambienteAtual === 'chuva') parts = Array.from({length:120},()=>({x:R()*(w+60)-30,y:R()*h,l:12+R()*16,v:9+R()*7}));
+  else if (ambienteAtual === 'neve') parts = Array.from({length:80},()=>({x:R()*w,y:R()*h,r:2+R()*3,v:.7+R()*1.3,f:R()*6}));
+  else parts = Array.from({length:45},()=>({x:R()*w,y:R()*(h*0.45),r:1+R()*1.8,f:R()*6}));
+
+  const loop = t=>{
+    ctx.clearRect(0,0,w,h);
+    if (ambienteAtual === 'chuva'){
+      ctx.strokeStyle = 'rgba(195,224,255,.78)'; ctx.lineWidth = 1.6; ctx.beginPath();
+      parts.forEach(p=>{ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.l*.25,p.y+p.l);p.y+=p.v;p.x-=p.v*.25;if(p.y>h+10){p.y=-20;p.x=R()*(w+60)}});
+      ctx.stroke();
+    } else if (ambienteAtual === 'neve'){
+      ctx.fillStyle = 'rgba(255,255,255,.92)';
+      parts.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.3);ctx.fill();p.y+=p.v;p.x+=Math.sin(t/900+p.f)*.55;if(p.y>h+8){p.y=-8;p.x=R()*w}});
+    } else {
+      parts.forEach(p=>{ctx.fillStyle=`rgba(255,250,210,${.35+.65*Math.abs(Math.sin(t/700+p.f))})`;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.3);ctx.fill()});
+    }
+    raf = requestAnimationFrame(loop);
+  };
+  loop(0);
+}
+
+/* [BLOCO: DADOS_MOCK_E_LIVE] */
+
+function renderMock(){
+  const timers = [
+    {id:1, rotulo:'Bambu print', restante_s:420},
+    {id:2, rotulo:'Soldadura pausa', restante_s:125}
+  ];
+  const eventos = [
+    {rotulo:'Temporizador acabou', atrasado:false},
+  ];
+  const cands = [
+    {empresa:'RoboTech Lisboa', score:83, estado:'pendente_revisao'},
+    {empresa:'AutoInd Oeiras', score:60, estado:'rascunho_email'}
+  ];
+  $('cnt-timers').textContent = timers.length;
+  $('lista-timers').innerHTML = timers.map(t=>`<div class="item"><b>${t.rotulo}</b><span>${Math.floor(t.restante_s/60)}m ${t.restante_s%60}s</span></div>`).join('');
+  $('cnt-ev').textContent = eventos.length;
+  $('lista-eventos').innerHTML = eventos.map(e=>`<div class="item alerta"><b>${e.rotulo}</b><span>${e.atrasado?'atrasado':'agora'}</span></div>`).join('');
+  $('cnt-cand').textContent = cands.length;
+  $('lista-cand').innerHTML = cands.map(c=>`<div class="item"><b>${c.empresa}</b><span>${c.score}%</span></div>`).join('');
+}
+
+function renderBambu(data){
+  const d = data || { estado:'printing', job:'suporte_skadis.3mf', pct:64, eta:'18m', alerta:false };
+  $('bambu-estado').textContent = d.estado || 'idle';
+  $('bambu-job').textContent = d.job || 'Sem tarefa';
+  $('bambu-eta').textContent = d.eta || '—';
+  $('bambu-pct').textContent = `${d.pct ?? 0}%`;
+  const bar = $('bambu-barra');
+  bar.style.width = `${Math.max(0, Math.min(100, d.pct ?? 0))}%`;
+  bar.classList.toggle('err', d.estado === 'erro' || !!d.alerta);
+  bar.classList.toggle('warn', d.estado === 'pausa');
+  $('card-bambu').dataset.status = d.estado || 'idle';
+}
+
+async function pollLive(){
+  if (!modoLive) return;
+  try{
+    const e = await (await fetch('http://127.0.0.1:8765/estado',{cache:'no-store'})).json();
+    if (e.estado !== estadoAtual) aplicarEstadoHUD(e.estado, `live: ${e.estado}`);
+    if ((e.ambiente || '') !== ambienteAtual) definirAmbiente(e.ambiente || '');
+  }catch(_){}
+  setTimeout(pollLive, 350);
+}
+
+function simAcao(txt){
+  aplicarEstadoHUD(txt === 'Aprovado' ? 'feito' : 'confuso', `Ação: ${txt}`);
+}
+
+/* [BLOCO: BOTOES_CONTROLO] */
+function montarControlos(){
+  const c = $('controls');
+  const addGrp = (nome, itens, fn)=>{
+    const g = document.createElement('div'); g.className = 'grp';
+    g.innerHTML = `<span class="lbl">${nome}:</span>`;
+    itens.forEach(it=>{
+      const b = document.createElement('button');
+      b.textContent = it || 'nenhum';
+      b.onclick = ()=>fn(it, b, g);
+      g.appendChild(b);
+    });
+    c.appendChild(g);
+  };
+  addGrp('Estado', ESTADOS, (v)=>aplicarEstadoHUD(v, `estado: ${v}`));
+  addGrp('Posição', POSICOES, (v)=>definirPosicao(v));
+  addGrp('Amb', AMBIENTES, (v)=>definirAmbiente(v));
+  addGrp('Modo', ['MOCK','LIVE'], (v)=>{
+    modoLive = (v === 'LIVE');
+    $('lbl-mode').textContent = v;
+    $('lbl-mode').classList.toggle('mode-live', modoLive);
+    if (modoLive) pollLive();
+  });
+  addGrp('Cenas', ['brutal','aborrecido','sol_oculos','frio_gorro','prof_mode'], (v)=>{
+    const g = GATILHOS_VISUAIS[v];
+    if (!g) return;
+    if (g.amb) definirAmbiente(g.amb);
+    aplicarEstadoHUD(g.estado, g.msg);
+  });
+  addGrp('Transição', ['Foco Total','Painel Direita','Painel Esquerda','Alerta'], (v)=>{
+    if (v === 'Foco Total') trocarVista('center', 'foco', 'Modo foco total');
+    if (v === 'Painel Direita') trocarVista('right', 'normal', 'Vista padrão');
+    if (v === 'Painel Esquerda') trocarVista('left', 'pensa', 'Vista invertida');
+    if (v === 'Alerta') trocarVista('right', 'alerta', 'Evento urgente!');
+  });
+  addGrp('Stinger', ['Bambu','Mecânica'], (v)=>{
+    if (v === 'Bambu'){
+      rodarStinger('bambu', ()=>{
+        definirPosicao('right');
+        aplicarEstadoHUD('foco', 'Cena Bambu ativa');
+        $('card-bambu')?.scrollIntoView?.({behavior:'smooth', block:'nearest'});
+      });
+    } else {
+      rodarStinger('mecanica', ()=>{
+        definirPosicao('left');
+        aplicarEstadoHUD('pensa', 'Cena Mecânica / Robótica');
+      });
+    }
+  });
+}
+
+montarControlos();
+renderMock();
+carregarAssets();
+</script>
+</body>
+</html>

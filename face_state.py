@@ -109,7 +109,13 @@ def sequencia(passos: list[Passo], manter_ultimo: bool = False) -> str:
     Returns:
         Texto a confirmar o que vai acontecer, ou o erro.
     """
-    r = _tocar(list(passos or []), bool(manter_ultimo))
+    print(f"[cara] chamada sequencia: {passos!r} manter_ultimo={manter_ultimo!r}")
+    try:
+        r = _tocar(list(passos or []), bool(manter_ultimo))
+    except Exception as e:  # mostra a causa real em vez de um 'erro interno' vago
+        import traceback
+        traceback.print_exc()
+        return f"Erro: {type(e).__name__}: {e}"
     _reg(f"sequencia({passos}, manter_ultimo={manter_ultimo}) -> {r}")
     return r
 
@@ -333,4 +339,4 @@ def iniciar():
         print(f"[Cara aviso] Não consegui abrir a porta {PORTA}: {e}")
         return
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    print(f"[Cara] abre http://127.0.0.1:{PORTA}  (tecla D = botões de teste)")
+    print(f"[Cara] abre http://127.0.0.1:{PORTA}  (acrescenta ?debug=1 ao endereço para o painel de testes)")

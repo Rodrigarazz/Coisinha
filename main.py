@@ -18,6 +18,7 @@ import temporizadores
 import telegram_bot
 import avisos
 import voz
+import visual_local
 import emails
 import job_pipeline
 import pc_remoto
@@ -168,8 +169,17 @@ def _aviso_tempo(ev: dict):
 
 
 def _tg_texto(texto: str) -> str:
-    with lock_chat:
-        r = chat.send_message(texto)
+    local = visual_local.tentar(texto)
+    if local:
+        gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha(local): {local}")
+        return local
+    set_face("pensa", 30)
+    try:
+        with lock_chat:
+            r = chat.send_message(texto)
+    finally:
+        if face_state._estado["estado"] == "pensa":
+            set_face("normal")
     gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha: {r.text}")
     return r.text
 
@@ -202,6 +212,13 @@ try:
             atraso = int(partes.pop(0)) if partes and partes[0].isdigit() else 0
             foco = " ".join(partes).strip() or "a pergunta ou erro principal visível"
             processar_ecra(atraso, foco)
+            continue
+
+        local = visual_local.tentar(msg)
+        if local:
+            print(f"Coisinha: {local}")
+            voz.dizer(local)
+            gravar_log_async(f"Tu: {msg} | Coisinha(local): {local}")
             continue
 
         set_face("pensa")
