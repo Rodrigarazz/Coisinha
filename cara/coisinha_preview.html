@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<title>Coisinha — HUD Preview</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* [BLOCO: VARIAVEIS_TEMA] */
+:root{
+  --bg:#06090f;
+  --panel:rgba(12,18,30,.78);
+  --panel-border:rgba(56,189,248,.24);
+  --accent:#38bdf8;
+  --accent-glow:rgba(56,189,248,.35);
+  --ok:#34d399;
+  --warn:#fbbf24;
+  --err:#f87171;
+  --text:#e2e8f0;
+  --muted:#94a3b8;
+  --fade:.3s;
+  --bounce:cubic-bezier(.34,1.56,.64,1);
+}
+*{box-sizing:border-box}
+html,body{
+  margin:0;height:100%;background:radial-gradient(circle at 50% 15%,#0f1b2d 0%,var(--bg) 70%);
+  color:var(--text);font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden;
+}
+
+/* [BLOCO: PALCO_HUD] */
+#app{
+  display:flex;flex-direction:column;height:100vh;width:100vw;padding:10px;gap:8px;
+}
+#stage{
+  position:relative;flex:1;min-height:0;border-radius:14px;overflow:hidden;
+  border:1px solid var(--panel-border);
+  background:linear-gradient(180deg,rgba(10,16,28,.95),rgba(5,8,15,.98));
+  box-shadow:0 0 36px rgba(0,0,0,.65),inset 0 0 30px rgba(56,189,248,.06);
+}
+/* grelha subtil sci-fi */
+#stage::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
+  background-image:linear-gradient(rgba(56,189,248,.04) 1px,transparent 1px),
+                   linear-gradient(90deg,rgba(56,189,248,.04) 1px,transparent 1px);
+  background-size:28px 28px;
+}
+
+/* [BLOCO: CABECALHO_STATUS] */
+.topbar{
+  position:relative;z-index:5;display:flex;align-items:center;justify-content:space-between;
+  padding:8px 12px;border-bottom:1px solid rgba(56,189,248,.16);
+  background:rgba(4,8,16,.72);backdrop-filter:blur(6px);font-size:12px;
+}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.08em}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok);transition:.25s}
+#stage[data-state="pensa"] .dot{background:var(--accent);box-shadow:0 0 12px var(--accent);animation:pulse 1s infinite}
+#stage[data-state="ouvir"] .dot,#stage[data-state="ver"] .dot{background:#a78bfa;box-shadow:0 0 12px #a78bfa}
+#stage[data-state="erro"] .dot,#stage[data-state="alerta"] .dot{background:var(--err);box-shadow:0 0 12px var(--err);animation:pulse .5s infinite}
+.badges{display:flex;gap:6px;align-items:center}
+.badge{
+  padding:2px 8px;border-radius:999px;font-size:11px;border:1px solid var(--panel-border);
+  background:rgba(56,189,248,.08);color:var(--accent);
+}
+.badge.mode-live{border-color:rgba(52,211,153,.4);color:var(--ok);background:rgba(52,211,153,.08)}
+
+/* [BLOCO: LAYOUT_LATERAL] */
+.layout{
+  position:relative;z-index:3;display:grid;grid-template-columns:1fr 290px;gap:10px;
+  height:calc(100% - 37px);padding:10px;transition:transform .45s var(--bounce);
+}
+#stage[data-side="left"] .layout{grid-template-columns:290px 1fr}
+#stage[data-side="left"] .face-zone{order:2}
+#stage[data-side="left"] .side-zone{order:1}
+#stage[data-side="center"] .layout{grid-template-columns:1fr}
+#stage[data-side="center"] .side-zone{display:none}
+
+/* [BLOCO: ZONA_CARA] */
+.face-zone{
+  position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--panel-border);
+  background:#111827;display:flex;align-items:center;justify-content:center;
+}
+#face-wrap{
+  position:relative;width:100%;height:100%;overflow:hidden;transform-origin:50% 85%;
+  transition:filter .3s ease,transform .35s var(--bounce);
+}
+#face-wrap.pop{animation:pop .42s var(--bounce)}
+#stage[data-state="erro"] #face-wrap{animation:shake .38s ease}
+#stage[data-state="pensa"] #face-wrap{filter:saturate(1.1) brightness(1.03)}
+#stage[data-state="alerta"] .face-zone{box-shadow:inset 0 0 28px rgba(248,113,113,.38);border-color:rgba(248,113,113,.55)}
+
+.cam{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  opacity:0;transition:opacity var(--fade) ease;
+}
+.cam.on{opacity:1}
+
+/* overlays de roupa */
+.roupa-layer{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  opacity:0;transform:translateY(-14px);transition:opacity .3s ease,transform .4s var(--bounce);
+  pointer-events:none;
+}
+.roupa-layer.on{opacity:1;transform:none}
+
+/* fallback visual se a imagem não existir na pasta */
+#face-fallback{
+  position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 45%,#17253a 0%,#0b1120 75%);color:var(--accent);
+  gap:6px;text-align:center;padding:16px;
+}
+#face-fallback.on{display:flex}
+#face-fallback .big{font-size:38px}
+#face-fallback small{color:var(--muted)}
+
+/* barra de estado / onda de fala */
+.face-hud-bottom{
+  position:absolute;left:10px;right:10px;bottom:10px;z-index:4;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:6px 10px;border-radius:10px;
+  background:rgba(4,8,16,.76);border:1px solid rgba(56,189,248,.22);backdrop-filter:blur(6px);
+  font-size:12px;
+}
+.wave{display:flex;align-items:center;gap:3px;height:16px;opacity:.25;transition:.2s}
+#stage[data-state="falar"] .wave,#stage[data-state="ouvir"] .wave{opacity:1}
+.wave i{display:block;width:3px;height:6px;background:var(--accent);border-radius:2px}
+#stage[data-state="falar"] .wave i{animation:wave .55s infinite ease-in-out}
+#stage[data-state="ouvir"] .wave i{background:#a78bfa;animation:wave .8s infinite ease-in-out}
+.wave i:nth-child(2){animation-delay:.1s}.wave i:nth-child(3){animation-delay:.2s}.wave i:nth-child(4){animation-delay:.3s}
+
+/* ambiente */
+.tinta{position:absolute;inset:0;opacity:0;transition:opacity .65s ease;pointer-events:none;z-index:3}
+.tinta.on{opacity:1}
+#t_noite{background:rgba(12,20,70,.42)}
+#t_chuva{background:rgba(40,60,95,.22)}
+#t_neve{background:rgba(190,210,240,.14)}
+#t_sol{background:radial-gradient(circle at 88% 8%,rgba(255,232,150,.55),rgba(255,205,90,.12) 42%,transparent 68%)}
+#amb{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+
+/* [BLOCO: PAINEIS_LATERAIS] */
+.side-zone{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden}
+.card{
+  background:var(--panel);border:1px solid var(--panel-border);border-radius:10px;
+  padding:9px 10px;display:flex;flex-direction:column;gap:6px;
+}
+.card h3{
+  margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);
+  display:flex;justify-content:space-between;align-items:center;
+}
+.list{display:flex;flex-direction:column;gap:5px;max-height:110px;overflow:auto}
+.item{
+  font-size:11.5px;padding:5px 7px;border-radius:6px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);
+  display:flex;justify-content:space-between;gap:8px;
+}
+.item b{color:#fff}.item span{color:var(--muted);white-space:nowrap}
+.item.alerta{border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.1)}
+.btn-row{display:flex;gap:6px}
+.act{
+  flex:1;padding:6px 8px;border-radius:6px;border:1px solid var(--panel-border);
+  background:rgba(56,189,248,.12);color:var(--text);font-size:11px;cursor:pointer;
+}
+.act.ok{border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.14);color:#d1fae5}
+.act.no{border-color:rgba(248,113,113,.45);background:rgba(248,113,113,.14);color:#fee2e2}
+
+/* [BLOCO: PAINEL_TESTES] */
+#controls{
+  display:flex;flex-wrap:wrap;gap:5px;padding:8px 10px;border-radius:12px;
+  background:var(--panel);border:1px solid var(--panel-border);font-size:11px;
+}
+#controls .grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding-right:8px;border-right:1px solid rgba(255,255,255,.08)}
+#controls .lbl{color:var(--muted);font-weight:600;margin-right:2px}
+#controls button{
+  padding:4px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.06);color:var(--text);cursor:pointer;font-size:11px;
+}
+#controls button:hover{border-color:var(--accent);background:rgba(56,189,248,.18)}
+#controls button.active{background:var(--accent);color:#04101d;border-color:var(--accent);font-weight:700}
+
+/* [BLOCO: ANIMACOES] */
+@keyframes pop{0%{transform:scale(.982)}60%{transform:scale(1.015)}100%{transform:scale(1)}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes wave{0%,100%{height:5px}50%{height:15px}}
+
+@media (prefers-reduced-motion:reduce){
+  :root{--fade:.01s}
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage" data-state="normal" data-side="right">
+    <div class="topbar">
+      <div class="brand"><span class="dot"></span>COISINHA HUD <span id="lbl-state" style="color:var(--accent)">normal</span></div>
+      <div class="badges">
+        <span class="badge" id="lbl-look">roupa: — | amb: —</span>
+        <span class="badge" id="lbl-mode">MOCK</span>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div class="face-zone">
+        <div id="face-wrap">
+          <div id="face-fallback">
+            <div class="big" id="fb-emoji">🙂</div>
+            <div id="fb-txt">normal</div>
+            <small>A usar fallback (verifica caminho cara/caras/*.jpg)</small>
+          </div>
+        </div>
+        <div class="tinta" id="t_noite"></div>
+        <div class="tinta" id="t_chuva"></div>
+        <div class="tinta" id="t_neve"></div>
+        <div class="tinta" id="t_sol"></div>
+        <canvas id="amb" width="800" height="480"></canvas>
+        <div class="face-hud-bottom">
+          <span id="lbl-msg">À espera de comando…</span>
+          <div class="wave"><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+
+      <aside class="side-zone">
+        <div class="card">
+          <h3>Temporizadores <span id="cnt-timers">0</span></h3>
+          <div class="list" id="lista-timers"></div>
+        </div>
+        <div class="card">
+          <h3>Eventos / Alertas <span id="cnt-ev">0</span></h3>
+          <div class="list" id="lista-eventos"></div>
+        </div>
+        <div class="card">
+          <h3>Candidaturas <span id="cnt-cand">0</span></h3>
+          <div class="list" id="lista-cand"></div>
+        </div>
+        <div class="card">
+          <h3>Aprovação / Ecrã</h3>
+          <div class="item"><b>Telegram</b><span>aguarda OK</span></div>
+          <div class="btn-row">
+            <button class="act ok" onclick="simAcao('Aprovado')">Aprovar</button>
+            <button class="act no" onclick="simAcao('Recusado')">Recusar</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="controls"></div>
+</div>
+
+<script>
+/* [BLOCO: CONFIG_CONTRATO] */
+const ESTADOS = [
+  'normal','ouvir','pensa','ver','foco','erro','feito','dormir','musica','alerta',
+  'confuso','falar','sorriso','oculos','orgulho','bocejo','pisca','surpresa','preocupado','fechado'
+];
+const MAPA_IMG = {
+  normal:'normal',ouvir:'ouvir',pensa:'pensa',ver:'foco',foco:'foco',erro:'preocupado',
+  feito:'orgulho',dormir:'fechado',musica:'musica',alerta:'surpresa',confuso:'confuso',
+  falar:'aberta',sorriso:'sorriso',oculos:'oculos',orgulho:'orgulho',bocejo:'bocejo',
+  pisca:'pisca',surpresa:'surpresa',preocupado:'preocupado',fechado:'fechado'
+};
+const EMOJI_FB = {
+  normal:'🙂',ouvir:'👂',pensa:'🤔',ver:'👀',foco:'🎯',erro:'⚠️',feito:'✅',
+  dormir:'😴',musica:'🎧',alerta:'🚨',confuso:'😕',falar:'🗣️',sorriso:'😁',
+  oculos:'😎',orgulho:'😏',bocejo:'🥱',pisca:'😉',surpresa:'😲',preocupado:'😬',fechado:'😌'
+};
+const ROUPAS = ['gorro','oculos_professor','oculos_sol'];
+const AMBIENTES = ['','chuva','neve','sol','noite'];
+const POSICOES = ['left','center','right'];
+
+const $ = id => document.getElementById(id);
+const stage = $('stage');
+let imgs = {}, roupaEls = {}, atualImg = '', estadoAtual = 'normal';
+let vestido = [], ambienteAtual = '', talkTimer = null, modoLive = false;
+
+/* [BLOCO: CARREGAR_IMAGENS] */
+function tentarCarregar(src){
+  return new Promise(res=>{
+    const i = new Image();
+    i.onload = ()=>res(i);
+    i.onerror = ()=>res(null);
+    i.src = src;
+  });
+}
+
+async function carregarAssets(){
+  const unicos = [...new Set(Object.values(MAPA_IMG))];
+  for (const n of unicos){
+    // tenta cara/caras/ -> caras/ -> raiz
+    const el = await tentarCarregar(`cara/caras/${n}.jpg`)
+            || await tentarCarregar(`caras/${n}.jpg`)
+            || await tentarCarregar(`cara/personagem/${n}.png`)
+            || await tentarCarregar(`personagem/${n}.png`);
+    if (el){
+      el.className = 'cam';
+      el.alt = n;
+      $('face-wrap').appendChild(el);
+      imgs[n] = el;
+    }
+  }
+  for (const r of ROUPAS){
+    const el = await tentarCarregar(`cara/roupa/${r}.png`)
+            || await tentarCarregar(`roupa/${r}.png`);
+    if (el){
+      el.className = 'roupa-layer';
+      el.alt = r;
+      $('face-wrap').appendChild(el);
+      roupaEls[r] = el;
+    }
+  }
+  mostrarImagem('normal');
+}
+
+/* [BLOCO: APLICAR_ESTADO] */
+function mostrarImagem(nome){
+  if (imgs[atualImg]) imgs[atualImg].classList.remove('on');
+  const alvo = imgs[nome] ? nome : (imgs['normal'] ? 'normal' : '');
+  if (alvo){
+    imgs[alvo].classList.add('on');
+    $('face-fallback').classList.remove('on');
+    atualImg = alvo;
+  } else {
+    $('face-fallback').classList.add('on');
+    $('fb-emoji').textContent = EMOJI_FB[estadoAtual] || '🙂';
+    $('fb-txt').textContent = estadoAtual;
+  }
+}
+
+function aplicarEstadoHUD(e, msg){
+  estadoAtual = ESTADOS.includes(e) ? e : 'normal';
+  stage.dataset.state = estadoAtual;
+  $('lbl-state').textContent = estadoAtual;
+  if (msg) $('lbl-msg').textContent = msg;
+
+  const w = $('face-wrap');
+  w.classList.remove('pop'); void w.offsetWidth; w.classList.add('pop');
+
+  clearInterval(talkTimer); talkTimer = null;
+  if (estadoAtual === 'falar'){
+    const seq = ['meia','aberta','meia','normal'];
+    let k = 0;
+    talkTimer = setInterval(()=>mostrarImagem(seq[k++ % seq.length]), 130);
+  } else {
+    mostrarImagem(MAPA_IMG[estadoAtual] || 'normal');
+  }
+  atualizarRoupa();
+}
+
+function definirPosicao(side){
+  stage.dataset.side = side;
+}
+
+function atualizarRoupa(){
+  ROUPAS.forEach(r=>{
+    if (roupaEls[r]) roupaEls[r].classList.toggle('on', vestido.includes(r));
+  });
+  $('lbl-look').textContent = `roupa: ${vestido.join(', ') || '—'} | amb: ${ambienteAtual || '—'}`;
+}
+
+/* [BLOCO: AMBIENTE_PARTICULAS] */
+let raf = 0, parts = [];
+function definirAmbiente(a){
+  ambienteAtual = AMBIENTES.includes(a) ? a : '';
+  ['noite','chuva','neve','sol'].forEach(k=>$('t_'+k).classList.toggle('on', k === ambienteAtual));
+  atualizarRoupa();
+  cancelAnimationFrame(raf);
+  const ctx = $('amb').getContext('2d');
+  ctx.clearRect(0,0,800,480);
+  if (!ambienteAtual || ambienteAtual === 'sol') return;
+  const R = Math.random;
+  if (ambienteAtual === 'chuva') parts = Array.from({length:95},()=>({x:R()*860-30,y:R()*480,l:10+R()*14,v:8+R()*6}));
+  else if (ambienteAtual === 'neve') parts = Array.from({length:65},()=>({x:R()*800,y:R()*480,r:1.5+R()*2.5,v:.6+R()*1.2,f:R()*6}));
+  else parts = Array.from({length:34},()=>({x:R()*800,y:R()*220,r:.8+R()*1.6,f:R()*6}));
+
+  const loop = t=>{
+    ctx.clearRect(0,0,800,480);
+    if (ambienteAtual === 'chuva'){
+      ctx.strokeStyle = 'rgba(185,210,255,.5)'; ctx.lineWidth = 1.3; ctx.beginPath();
+      parts.forEach(p=>{ctx.moveTo(p.x,p.y);ctx.lineTo(p.x-p.l*.25,p.y+p.l);p.y+=p.v;p.x-=p.v*.25;if(p.y>490){p.y=-20;p.x=R()*860}});
+      ctx.stroke();
+    } else if (ambienteAtual === 'neve'){
+      ctx.fillStyle = 'rgba(255,255,255,.82)';
+      parts.forEach(p=>{ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.3);ctx.fill();p.y+=p.v;p.x+=Math.sin(t/900+p.f)*.4;if(p.y>490){p.y=-6;p.x=R()*800}});
+    } else {
+      parts.forEach(p=>{ctx.fillStyle=`rgba(255,250,210,${.35+.65*Math.abs(Math.sin(t/700+p.f))})`;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.3);ctx.fill()});
+    }
+    raf = requestAnimationFrame(loop);
+  };
+  loop(0);
+}
+
+/* [BLOCO: DADOS_MOCK_E_LIVE] */
+function renderMock(){
+  const timers = [
+    {id:1, rotulo:'Bambu print', restante_s:420},
+    {id:2, rotulo:'Soldadura pausa', restante_s:125}
+  ];
+  const eventos = [
+    {rotulo:'Temporizador acabou', atrasado:false},
+  ];
+  const cands = [
+    {empresa:'RoboTech Lisboa', score:83, estado:'pendente_revisao'},
+    {empresa:'AutoInd Oeiras', score:60, estado:'rascunho_email'}
+  ];
+  $('cnt-timers').textContent = timers.length;
+  $('lista-timers').innerHTML = timers.map(t=>`<div class="item"><b>${t.rotulo}</b><span>${Math.floor(t.restante_s/60)}m ${t.restante_s%60}s</span></div>`).join('');
+  $('cnt-ev').textContent = eventos.length;
+  $('lista-eventos').innerHTML = eventos.map(e=>`<div class="item alerta"><b>${e.rotulo}</b><span>${e.atrasado?'atrasado':'agora'}</span></div>`).join('');
+  $('cnt-cand').textContent = cands.length;
+  $('lista-cand').innerHTML = cands.map(c=>`<div class="item"><b>${c.empresa}</b><span>${c.score}%</span></div>`).join('');
+}
+
+async function pollLive(){
+  if (!modoLive) return;
+  try{
+    const e = await (await fetch('http://127.0.0.1:8765/estado',{cache:'no-store'})).json();
+    if (e.estado !== estadoAtual) aplicarEstadoHUD(e.estado, `live: ${e.estado}`);
+    vestido = e.roupa || [];
+    if ((e.ambiente || '') !== ambienteAtual) definirAmbiente(e.ambiente || '');
+    atualizarRoupa();
+  }catch(_){}
+  setTimeout(pollLive, 350);
+}
+
+function simAcao(txt){
+  aplicarEstadoHUD(txt === 'Aprovado' ? 'feito' : 'confuso', `Ação: ${txt}`);
+}
+
+/* [BLOCO: BOTOES_CONTROLO] */
+function montarControlos(){
+  const c = $('controls');
+  const addGrp = (nome, itens, fn)=>{
+    const g = document.createElement('div'); g.className = 'grp';
+    g.innerHTML = `<span class="lbl">${nome}:</span>`;
+    itens.forEach(it=>{
+      const b = document.createElement('button');
+      b.textContent = it || 'nenhum';
+      b.onclick = ()=>fn(it, b, g);
+      g.appendChild(b);
+    });
+    c.appendChild(g);
+  };
+  addGrp('Estado', ESTADOS, (v)=>aplicarEstadoHUD(v, `estado: ${v}`));
+  addGrp('Posição', POSICOES, (v)=>definirPosicao(v));
+  addGrp('Roupa', ROUPAS, (v)=>{
+    vestido = vestido.includes(v) ? vestido.filter(x=>x!==v) : [...vestido, v];
+    atualizarRoupa();
+  });
+  addGrp('Amb', AMBIENTES, (v)=>definirAmbiente(v));
+  addGrp('Modo', ['MOCK','LIVE'], (v)=>{
+    modoLive = (v === 'LIVE');
+    $('lbl-mode').textContent = v;
+    $('lbl-mode').classList.toggle('mode-live', modoLive);
+    if (modoLive) pollLive();
+  });
+}
+
+montarControlos();
+renderMock();
+carregarAssets();
+</script>
+</body>
+</html>
