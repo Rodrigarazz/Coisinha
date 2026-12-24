@@ -9,12 +9,12 @@ import urllib.error
 import urllib.request
 
 
-def ver_pc_principal(foco: str = "a pergunta ou erro principal visível") -> str:
+def ver_pc_principal(foco: str = "uma descrição geral do que está no ecrã") -> str:
     """Olha para o ecrã do PC PRINCIPAL do utilizador, uma única vez, e responde sobre o que vê.
     Usa SÓ quando o utilizador pedir explicitamente para veres o PC principal (não o ecrã do LattePanda).
 
     Args:
-        foco: o que procurar, ex.: "o erro na consola" ou "o que diz o email aberto".
+        foco: o que procurar, ex.: "o erro na consola" ou "o que diz o email aberto". Por defeito, uma descrição geral.
 
     Returns:
         Resumo curto do que está visível, ou a razão pela qual não foi possível.
@@ -39,4 +39,9 @@ def ver_pc_principal(foco: str = "a pergunta ou erro principal visível") -> str
         return "Não consegui falar com o PC principal (está ligado, com o agente a correr e na mesma rede?)."
     from PIL import Image
     from ver_ecra import analisar
-    return analisar(Image.open(io.BytesIO(dados)).convert("RGB"), foco) or "Não vi nada de útil no ecrã."
+    texto = analisar(Image.open(io.BytesIO(dados)).convert("RGB"), foco)
+    if not texto:
+        return "Captura feita com sucesso, mas não vi nada de útil no ecrã."
+    # identifica o resultado, para o modelo nunca confundir o conteúdo do ecrã com um erro desta ferramenta
+    return ("CAPTURA FEITA COM SUCESSO. O texto abaixo descreve o que está no ecrã do PC principal "
+            "(pode conter mensagens de outras janelas, que NÃO são erros desta ferramenta):\n" + texto)
