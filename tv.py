@@ -272,6 +272,9 @@ def interpretar(texto: str):
     if m and int(m.group(1)) <= 100:
         return ("volume_para", m.group(1))
     if re.search(r"\bvolume\b", t) or re.search(r"\b(sobe|baixa|aumenta|diminui)\b.*\bsom\b", t):
+        sinal = re.search(r"([+-])\s*(\d{1,2})\b", t)
+        if sinal:
+            return ("volume", f"{sinal.group(1)}{sinal.group(2)}")
         if re.search(r"\b(sobe|aumenta|mais|up)\b", t):
             n = re.search(r"\b(\d{1,2})\b", t)
             return ("volume", f"+{n.group(1) if n else 3}")
