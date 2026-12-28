@@ -19,6 +19,7 @@ import telegram_bot
 import avisos
 import voz
 import visual_local
+import tv
 import emails
 import job_pipeline
 import pc_remoto
@@ -61,12 +62,16 @@ instrucoes_pc = (
     "Para ver o ecrã do PC principal usa ver_pc_principal, só quando o utilizador pedir explicitamente. "
     "Se for recusado por janela sensível ou pausa, explica e não insistas."
 )
+instrucoes_tv = (
+    "Para a televisão usa controlar_tv (ligar, desligar, volume, canal, apps, setas...). "
+    "Só mexes na TV quando o utilizador pedir. Diz o que a ferramenta devolveu, sem inventar sucesso."
+)
 instrucoes_data = (
     f"Data e hora de agora: {_DIAS[_agora.weekday()]}-feira, "
     f"{_agora:%d/%m/%Y %H:%M} (hora de Portugal). Usa-a para calcular idades e prazos."
 ).replace("sábado-feira", "sábado").replace("domingo-feira", "domingo")
 system_instruction = "\n\n".join(
-    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_email, instrucoes_pc, instrucoes_data) if p
+    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_email, instrucoes_pc, instrucoes_tv, instrucoes_data) if p
 )
 
 config_chat = types.GenerateContentConfig(
@@ -84,6 +89,7 @@ config_chat = types.GenerateContentConfig(
         job_pipeline.listar_candidaturas,
         job_pipeline.preparar_email_candidatura,
         pc_remoto.ver_pc_principal,
+        tv.controlar_tv,
     ],
     system_instruction=system_instruction,
 )
@@ -169,7 +175,7 @@ def _aviso_tempo(ev: dict):
 
 
 def _tg_texto(texto: str) -> str:
-    local = visual_local.tentar(texto)
+    local = (visual_local.tentar(texto) or tv.tentar(texto))
     if local:
         gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha(local): {local}")
         return local
@@ -214,7 +220,7 @@ try:
             processar_ecra(atraso, foco)
             continue
 
-        local = visual_local.tentar(msg)
+        local = (visual_local.tentar(msg) or tv.tentar(msg))
         if local:
             print(f"Coisinha: {local}")
             voz.dizer(local)

@@ -1,0 +1,259 @@
+"""Controlo da TV (Xiaomi Mi TV, Android TV) via protocolo Android TV Remote v2.
+
+- Sem modo de programador: o emparelhamento é por código mostrado na TV (tv_parear.py, 1 vez).
+- Cada comando abre uma ligação curta (asyncio.run) e fecha. Nada fica a correr.
+- Só conversa com o IP em TV_IP (rede local). Certificados em dados/ (fora do Git).
+- .env: TV_IP=192.168.1.128  (opcional: TV_MAC=40:24:b2:9d:4c:92 para tentar acordar por rede)
+"""
+import asyncio
+import os
+import re
+import socket
+import unicodedata
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DADOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dados")
+CERT = os.path.join(DADOS, "tv_cert.pem")
+CHAVE = os.path.join(DADOS, "tv_chave.pem")
+NOME_CLIENTE = "Coisinha"
+
+# Apps: nome falado -> link de arranque (melhor esforço; podem variar com a versão da app)
+APPS = {
+    "youtube": "https://www.youtube.com",
+    "netflix": "https://www.netflix.com/title",
+    "prime": "https://app.primevideo.com",
+    "prime video": "https://app.primevideo.com",
+    "disney": "https://www.disneyplus.com",
+    "disney+": "https://www.disneyplus.com",
+    "disney plus": "https://www.disneyplus.com",
+    "hbo": "https://play.max.com",
+    "max": "https://play.max.com",
+    "hbo max": "https://play.max.com",
+    "spotify": "market://launch?id=com.spotify.tv.android",
+    "twitch": "market://launch?id=tv.twitch.android.app",
+    "viki": "market://launch?id=com.viki.android",
+}
+
+# Ação -> tecla
+TECLAS = {
+    "home": "HOME", "voltar": "BACK", "ok": "DPAD_CENTER",
+    "cima": "DPAD_UP", "baixo": "DPAD_DOWN", "esquerda": "DPAD_LEFT", "direita": "DPAD_RIGHT",
+    "volume_mais": "VOLUME_UP", "volume_menos": "VOLUME_DOWN", "mute": "VOLUME_MUTE",
+    "canal_mais": "CHANNEL_UP", "canal_menos": "CHANNEL_DOWN",
+    "play_pausa": "MEDIA_PLAY_PAUSE", "entrada": "TV_INPUT", "definicoes": "SETTINGS",
+    "info": "INFO", "guia": "GUIDE",
+}
+ACOES = sorted(set(TECLAS) | {"ligar", "desligar", "canal", "app", "volume", "estado"})
+
+
+class TVErro(Exception):
+    pass
+
+
+def _ip() -> str:
+    ip = os.environ.get("TV_IP", "").strip()
+    if not ip:
+        raise TVErro("TV_IP não está definido no .env")
+    return ip
+
+
+def _cliente():
+    from androidtvremote2 import AndroidTVRemote
+    return AndroidTVRemote(NOME_CLIENTE, CERT, CHAVE, _ip())
+
+
+def _acordar_por_rede():
+    """Magic packet (Wake-on-LAN) — só funciona se a TV tiver arranque por rede ativo."""
+    mac = os.environ.get("TV_MAC", "").replace(":", "").replace("-", "").strip()
+    if len(mac) != 12:
+        return False
+    pacote = bytes.fromhex("FF" * 6 + mac * 16)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        s.sendto(pacote, ("255.255.255.255", 9))
+    return True
+
+
+async def _ligar(remote, tentativas=1):
+    from androidtvremote2 import CannotConnect, InvalidAuth
+    if not (os.path.exists(CERT) and os.path.exists(CHAVE)):
+        raise TVErro("A TV ainda não foi emparelhada. Corre: python tv_parear.py")
+    try:
+        await remote.async_connect()
+    except InvalidAuth:
+        raise TVErro("A TV recusou o emparelhamento. Corre outra vez: python tv_parear.py")
+    except (CannotConnect, OSError, asyncio.TimeoutError):
+        raise TVErro("Não consegui falar com a TV (está desligada ou em standby profundo?).")
+
+
+async def _esperar_estado(remote, s=2.0):
+    for _ in range(int(s / 0.1)):
+        if remote.is_on is not None:
+            break
+        await asyncio.sleep(0.1)
+
+
+async def _executar(acao: str, valor: str = "") -> str:
+    acao = acao.strip().lower()
+    valor = (valor or "").strip()
+    remote = _cliente()
+    await remote.async_generate_cert_if_missing()
+
+    if acao == "ligar":
+        try:
+            await _ligar(remote)
+        except TVErro:
+            if _acordar_por_rede():
+                await asyncio.sleep(6)
+                remote = _cliente()
+                await _ligar(remote)
+            else:
+                raise
+        await _esperar_estado(remote)
+        if remote.is_on:
+            remote.disconnect()
+            return "A TV já estava ligada."
+        remote.send_key_command("WAKEUP")
+        await asyncio.sleep(0.5)
+        remote.disconnect()
+        return "Pedi à TV para ligar."
+
+    await _ligar(remote)
+    try:
+        if acao == "desligar":
+            await _esperar_estado(remote)
+            if remote.is_on is False:
+                return "A TV já está desligada."
+            remote.send_key_command("SLEEP")
+            await asyncio.sleep(0.5)
+            return "Pedi à TV para desligar."
+        if acao == "estado":
+            await _esperar_estado(remote)
+            return f"TV {'ligada' if remote.is_on else 'desligada'}; app atual: {remote.current_app or '?'}."
+        if acao == "canal":
+            if not valor.isdigit() or len(valor) > 4:
+                raise TVErro("Diz-me o número do canal (ex.: 5).")
+            for d in valor:
+                remote.send_key_command(f"KEYCODE_{d}")
+                await asyncio.sleep(0.25)
+            remote.send_key_command("DPAD_CENTER")
+            await asyncio.sleep(0.3)
+            return f"Canal {valor} pedido (se a TV tiver sintonizador/app de canais ativo)."
+        if acao == "app":
+            chave = _norm(valor)
+            link = APPS.get(chave)
+            if not link:
+                raise TVErro(f"Não conheço a app '{valor}'. Conheço: {', '.join(sorted(APPS))}.")
+            remote.send_launch_app_command(link)
+            await asyncio.sleep(0.5)
+            return f"A abrir {valor} na TV."
+        if acao == "volume":
+            if not valor.lstrip("+-").isdigit():
+                raise TVErro("Volume: usa +N, -N (passos).")
+            n = max(1, min(abs(int(valor)), 20))
+            tecla = "VOLUME_UP" if not valor.startswith("-") else "VOLUME_DOWN"
+            for _ in range(n):
+                remote.send_key_command(tecla)
+                await asyncio.sleep(0.15)
+            return f"Volume {'+' if tecla == 'VOLUME_UP' else '-'}{n}."
+        if acao in TECLAS:
+            vezes = 1
+            if valor.isdigit():
+                vezes = max(1, min(int(valor), 10))
+            for _ in range(vezes):
+                remote.send_key_command(TECLAS[acao])
+                await asyncio.sleep(0.15)
+            await asyncio.sleep(0.3)
+            return f"Feito ({acao})."
+        raise TVErro(f"Ação desconhecida: {acao}. Ações: {', '.join(ACOES)}.")
+    finally:
+        remote.disconnect()
+
+
+def executar(acao: str, valor: str = "") -> str:
+    """Executa uma ação na TV; devolve sempre texto (nunca levanta)."""
+    try:
+        return asyncio.run(asyncio.wait_for(_executar(acao, valor), timeout=25))
+    except TVErro as e:
+        return f"TV: {e}"
+    except asyncio.TimeoutError:
+        return "TV: demorou demasiado a responder."
+    except Exception as e:  # noqa: BLE001
+        return f"TV: erro inesperado ({type(e).__name__})."
+
+
+def controlar_tv(acao: str, valor: str = "") -> str:
+    """Controla a televisão da sala (Xiaomi Mi TV).
+
+    acao: ligar, desligar, estado, volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
+          canal (valor = número), canal_mais, canal_menos, app (valor = youtube, netflix, prime,
+          disney, hbo, spotify, twitch, viki), home, voltar, ok, cima, baixo, esquerda, direita,
+          play_pausa, entrada, definicoes, info, guia.
+    Usa só quando o utilizador pedir para mexer na TV."""
+    return executar(acao, valor)
+
+
+# ---------- pré-interpretador local (sem Gemini) ----------
+
+def _norm(t: str) -> str:
+    t = unicodedata.normalize("NFKD", t.lower())
+    return "".join(c for c in t if not unicodedata.combining(c)).strip(" .,!?")
+
+
+_TV = re.compile(r"\b(tv|televisao|televisor|tele)\b")
+
+
+def interpretar(texto: str):
+    """Texto -> (acao, valor) ou None. Só para pedidos curtos e inequívocos."""
+    t = _norm(texto)
+    if not t or "?" in texto or len(t.split()) > 9:
+        return None
+    m = re.search(r"\bcanal\s+(\d{1,4})\b", t)
+    if m and not re.search(r"\b(depois|daqui|segundos|minutos)\b", t):
+        return ("canal", m.group(1))
+    if not _TV.search(t):
+        return None
+    if re.search(r"\b(depois|daqui|segundos|minutos|horas|as \d)", t):
+        return None
+    if re.search(r"\b(desliga|apaga|fecha)\b", t):
+        return ("desligar", "")
+    if re.search(r"\b(liga|acende|ativa)\b", t):
+        return ("ligar", "")
+    if re.search(r"\b(mute|silencio|cala)\b", t):
+        return ("mute", "")
+    if re.search(r"\bvolume\b", t) or re.search(r"\b(sobe|baixa|aumenta|diminui)\b.*\bsom\b", t):
+        if re.search(r"\b(sobe|aumenta|mais|up)\b", t):
+            n = re.search(r"\b(\d{1,2})\b", t)
+            return ("volume", f"+{n.group(1) if n else 3}")
+        if re.search(r"\b(baixa|diminui|menos|desce|down)\b", t):
+            n = re.search(r"\b(\d{1,2})\b", t)
+            return ("volume", f"-{n.group(1) if n else 3}")
+        return None
+    if re.search(r"\b(sobe|aumenta)\b.*\b(som|volume)\b", t):
+        return ("volume", "+3")
+    if re.search(r"\bproximo canal\b|\bcanal (a seguir|seguinte)\b", t):
+        return ("canal_mais", "")
+    if re.search(r"\bcanal (anterior|de tras)\b", t):
+        return ("canal_menos", "")
+    if re.search(r"\b(abre|poe|mete|abrir|lanca|inicia)\b", t):
+        for nome in sorted(APPS, key=len, reverse=True):
+            if re.search(rf"(?<![a-z0-9]){re.escape(nome)}(?![a-z0-9])", t):
+                return ("app", nome)
+    if re.search(r"\b(menu inicial|home|ecra inicial)\b", t):
+        return ("home", "")
+    if re.search(r"\b(volta|voltar|recua)\b", t):
+        return ("voltar", "")
+    if re.search(r"\b(pausa|play|continua)\b", t):
+        return ("play_pausa", "")
+    return None
+
+
+def tentar(texto: str):
+    """Se for um pedido simples de TV, executa e devolve a resposta; senão None."""
+    r = interpretar(texto)
+    if not r:
+        return None
+    return executar(*r)
