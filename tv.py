@@ -9,6 +9,7 @@ import asyncio
 import os
 import re
 import socket
+import threading
 import unicodedata
 
 from dotenv import load_dotenv
@@ -67,14 +68,25 @@ def _cliente():
 
 
 def _acordar_por_rede():
-    """Magic packet (Wake-on-LAN) — só funciona se a TV tiver arranque por rede ativo."""
+    """Magic packet (Wake-on-LAN), várias vezes e para vários endereços de broadcast."""
     mac = os.environ.get("TV_MAC", "").replace(":", "").replace("-", "").strip()
     if len(mac) != 12:
         return False
     pacote = bytes.fromhex("FF" * 6 + mac * 16)
+    ip = os.environ.get("TV_IP", "").strip()
+    destinos = ["255.255.255.255"]
+    if ip.count(".") == 3:
+        destinos.append(ip.rsplit(".", 1)[0] + ".255")
+        destinos.append(ip)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        s.sendto(pacote, ("255.255.255.255", 9))
+        for _ in range(3):
+            for d in destinos:
+                for porta in (9, 7):
+                    try:
+                        s.sendto(pacote, (d, porta))
+                    except OSError:
+                        pass
     return True
 
 
@@ -98,24 +110,41 @@ async def _esperar_estado(remote, s=2.0):
 
 
 _adb_dev = None
+_adb_lock = threading.Lock()
 
 
-def _adb_enviar(tecla: str):
-    """Tecla por ADB (rede local, porta 5555). Só se TV_ADB=1; precisa de tv_adb_parear.py 1 vez."""
+def _adb_ligar():
     from adb_shell.adb_device import AdbDeviceTcp
     from adb_shell.auth.sign_pycryptodome import PycryptodomeAuthSigner
     if not os.path.exists(ADB_CHAVE):
         raise TVErro("ADB não configurado. Corre: python tv_adb_parear.py")
     dev = AdbDeviceTcp(_ip(), 5555, default_transport_timeout_s=9)
     try:
-        dev.connect(rsa_keys=[PycryptodomeAuthSigner(ADB_CHAVE)], auth_timeout_s=10)
+        dev.connect(rsa_keys=[PycryptodomeAuthSigner(ADB_CHAVE)], auth_timeout_s=30)
     except Exception:
-        raise TVErro("ADB não ligou (depuração por rede ativa? aceitaste o pedido na TV?).")
-    try:
-        nome = tecla if tecla.startswith("KEYCODE_") else f"KEYCODE_{tecla}"
-        dev.shell(f"input keyevent {nome}")
-    finally:
-        dev.close()
+        raise TVErro("ADB não ligou (a TV está desligada? aceitaste o pedido na TV?).")
+    return dev
+
+
+def _adb_enviar(tecla: str):
+    """Tecla por ADB (TV_ADB=1). Mantém a ligação aberta entre comandos (menos pedidos de confirmação)."""
+    global _adb_dev
+    nome = tecla if tecla.startswith("KEYCODE_") else f"KEYCODE_{tecla}"
+    with _adb_lock:
+        for tentativa in (1, 2):
+            if _adb_dev is None:
+                _adb_dev = _adb_ligar()
+            try:
+                _adb_dev.shell(f"input keyevent {nome}")
+                return
+            except Exception:
+                try:
+                    _adb_dev.close()
+                except Exception:
+                    pass
+                _adb_dev = None
+                if tentativa == 2:
+                    raise TVErro("Perdi a ligação ADB à TV.")
 
 
 async def _tecla(remote, tecla):
@@ -140,17 +169,29 @@ async def _executar(acao: str, valor: str = "") -> str:
         try:
             await _ligar(remote)
         except TVErro:
-            if _acordar_por_rede():
-                await asyncio.sleep(6)
-                remote = _cliente()
-                await _ligar(remote)
-            else:
-                raise
+            if not _acordar_por_rede():
+                raise TVErro("A TV não responde e não tenho TV_MAC no .env para a tentar acordar.")
+            remote = None
+            for _ in range(20):  # até ~40 s a arrancar
+                await asyncio.sleep(2)
+                try:
+                    r = _cliente()
+                    await _ligar(r)
+                    remote = r
+                    break
+                except TVErro:
+                    continue
+            if remote is None:
+                raise TVErro("Enviei o sinal de acordar (WoL) mas a TV não respondeu. "
+                             "Confirma 'Wol - ativar via LAN' nas opções de programador.")
+            await _esperar_estado(remote)
+            remote.disconnect()
+            return "A TV acordou."
         await _esperar_estado(remote)
         if remote.is_on:
             remote.disconnect()
             return "A TV já estava ligada."
-        remote.send_key_command("WAKEUP")
+        await _tecla(remote, "WAKEUP")
         await asyncio.sleep(0.5)
         remote.disconnect()
         return "Pedi à TV para ligar."
