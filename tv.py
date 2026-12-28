@@ -18,6 +18,7 @@ load_dotenv()
 DADOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dados")
 CERT = os.path.join(DADOS, "tv_cert.pem")
 CHAVE = os.path.join(DADOS, "tv_chave.pem")
+ADB_CHAVE = os.path.join(DADOS, "adb_chave")
 NOME_CLIENTE = "Coisinha"
 
 # Apps: nome falado -> link de arranque (melhor esforço; podem variar com a versão da app)
@@ -46,7 +47,7 @@ TECLAS = {
     "play_pausa": "MEDIA_PLAY_PAUSE", "entrada": "TV_INPUT", "definicoes": "SETTINGS",
     "info": "INFO", "guia": "GUIDE",
 }
-ACOES = sorted(set(TECLAS) | {"ligar", "desligar", "canal", "app", "volume", "estado"})
+ACOES = sorted(set(TECLAS) | {"ligar", "desligar", "canal", "app", "volume", "volume_para", "estado"})
 
 
 class TVErro(Exception):
@@ -96,9 +97,32 @@ async def _esperar_estado(remote, s=2.0):
         await asyncio.sleep(0.1)
 
 
+_adb_dev = None
+
+
+def _adb_enviar(tecla: str):
+    """Tecla por ADB (rede local, porta 5555). Só se TV_ADB=1; precisa de tv_adb_parear.py 1 vez."""
+    from adb_shell.adb_device import AdbDeviceTcp
+    from adb_shell.auth.sign_pycryptodome import PycryptodomeAuthSigner
+    if not os.path.exists(ADB_CHAVE):
+        raise TVErro("ADB não configurado. Corre: python tv_adb_parear.py")
+    dev = AdbDeviceTcp(_ip(), 5555, default_transport_timeout_s=9)
+    try:
+        dev.connect(rsa_keys=[PycryptodomeAuthSigner(ADB_CHAVE)], auth_timeout_s=10)
+    except Exception:
+        raise TVErro("ADB não ligou (depuração por rede ativa? aceitaste o pedido na TV?).")
+    try:
+        nome = tecla if tecla.startswith("KEYCODE_") else f"KEYCODE_{tecla}"
+        dev.shell(f"input keyevent {nome}")
+    finally:
+        dev.close()
+
+
 async def _tecla(remote, tecla):
     """Envia uma tecla. TV_TECLA_LONGA=1 usa premir+largar (alguns firmwares ignoram o toque curto)."""
-    if os.environ.get("TV_TECLA_LONGA", "").strip() == "1":
+    if os.environ.get("TV_ADB", "").strip() == "1" and "VOLUME" not in tecla:
+        await asyncio.to_thread(_adb_enviar, tecla)
+    elif os.environ.get("TV_TECLA_LONGA", "").strip() == "1":
         remote.send_key_command(tecla, "START_LONG")
         await asyncio.sleep(0.08)
         remote.send_key_command(tecla, "END_LONG")
@@ -169,6 +193,16 @@ async def _executar(acao: str, valor: str = "") -> str:
                 remote.send_key_command(tecla)
                 await asyncio.sleep(0.08)
             return f"Volume {'+' if tecla == 'VOLUME_UP' else '-'}{n}."
+        if acao == "volume_para":
+            if not valor.isdigit() or int(valor) > 100:
+                raise TVErro("Volume: diz um número de 0 a 100.")
+            for _ in range(100):  # vai ao mínimo e sobe: assim não depende do volume atual
+                remote.send_key_command("VOLUME_DOWN")
+                await asyncio.sleep(0.06)
+            for _ in range(int(valor)):
+                remote.send_key_command("VOLUME_UP")
+                await asyncio.sleep(0.08)
+            return f"Volume a {valor}."
         if acao in TECLAS:
             vezes = 1
             if valor.isdigit():
@@ -186,7 +220,7 @@ async def _executar(acao: str, valor: str = "") -> str:
 def executar(acao: str, valor: str = "") -> str:
     """Executa uma ação na TV; devolve sempre texto (nunca levanta)."""
     try:
-        return asyncio.run(asyncio.wait_for(_executar(acao, valor), timeout=40))
+        return asyncio.run(asyncio.wait_for(_executar(acao, valor), timeout=60))
     except TVErro as e:
         return f"TV: {e}"
     except asyncio.TimeoutError:
@@ -198,7 +232,7 @@ def executar(acao: str, valor: str = "") -> str:
 def controlar_tv(acao: str, valor: str = "") -> str:
     """Controla a televisão da sala (Xiaomi Mi TV).
 
-    acao: ligar, desligar, enter (alternativa ao ok), estado, volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
+    acao: ligar, desligar, enter (alternativa ao ok), estado, volume_para (valor = 0 a 100, volume absoluto), volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
           canal (valor = número), canal_mais, canal_menos, app (valor = youtube, netflix, prime,
           disney, hbo, spotify, twitch, viki), home, voltar, ok, cima, baixo, esquerda, direita,
           play_pausa, entrada, definicoes, info, guia.
@@ -234,6 +268,9 @@ def interpretar(texto: str):
         return ("ligar", "")
     if re.search(r"\b(mute|silencio|cala)\b", t):
         return ("mute", "")
+    m = re.search(r"\bvolume\b.*\b(?:a|para|em|no)\s+(\d{1,3})\b", t)
+    if m and int(m.group(1)) <= 100:
+        return ("volume_para", m.group(1))
     if re.search(r"\bvolume\b", t) or re.search(r"\b(sobe|baixa|aumenta|diminui)\b.*\bsom\b", t):
         if re.search(r"\b(sobe|aumenta|mais|up)\b", t):
             n = re.search(r"\b(\d{1,2})\b", t)
