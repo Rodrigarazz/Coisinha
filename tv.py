@@ -39,7 +39,7 @@ APPS = {
 
 # Ação -> tecla
 TECLAS = {
-    "home": "HOME", "voltar": "BACK", "ok": "DPAD_CENTER",
+    "enter": "ENTER", "home": "HOME", "voltar": "BACK", "ok": "DPAD_CENTER",
     "cima": "DPAD_UP", "baixo": "DPAD_DOWN", "esquerda": "DPAD_LEFT", "direita": "DPAD_RIGHT",
     "volume_mais": "VOLUME_UP", "volume_menos": "VOLUME_DOWN", "mute": "VOLUME_MUTE",
     "canal_mais": "CHANNEL_UP", "canal_menos": "CHANNEL_DOWN",
@@ -127,7 +127,7 @@ async def _executar(acao: str, valor: str = "") -> str:
             await _esperar_estado(remote)
             if remote.is_on is False:
                 return "A TV já está desligada."
-            remote.send_key_command("SLEEP")
+            remote.send_key_command("POWER")
             await asyncio.sleep(0.5)
             return "Pedi à TV para desligar."
         if acao == "estado":
@@ -167,7 +167,7 @@ async def _executar(acao: str, valor: str = "") -> str:
                 remote.send_key_command(TECLAS[acao])
                 await asyncio.sleep(0.15)
             await asyncio.sleep(0.3)
-            return f"Feito ({acao})."
+            return f"Feito ({acao} -> {TECLAS[acao]})."
         raise TVErro(f"Ação desconhecida: {acao}. Ações: {', '.join(ACOES)}.")
     finally:
         remote.disconnect()
@@ -188,7 +188,7 @@ def executar(acao: str, valor: str = "") -> str:
 def controlar_tv(acao: str, valor: str = "") -> str:
     """Controla a televisão da sala (Xiaomi Mi TV).
 
-    acao: ligar, desligar, estado, volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
+    acao: ligar, desligar, enter (alternativa ao ok), estado, volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
           canal (valor = número), canal_mais, canal_menos, app (valor = youtube, netflix, prime,
           disney, hbo, spotify, twitch, viki), home, voltar, ok, cima, baixo, esquerda, direita,
           play_pausa, entrada, definicoes, info, guia.
