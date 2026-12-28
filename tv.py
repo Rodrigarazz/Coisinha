@@ -96,6 +96,16 @@ async def _esperar_estado(remote, s=2.0):
         await asyncio.sleep(0.1)
 
 
+async def _tecla(remote, tecla):
+    """Envia uma tecla. TV_TECLA_LONGA=1 usa premir+largar (alguns firmwares ignoram o toque curto)."""
+    if os.environ.get("TV_TECLA_LONGA", "").strip() == "1":
+        remote.send_key_command(tecla, "START_LONG")
+        await asyncio.sleep(0.08)
+        remote.send_key_command(tecla, "END_LONG")
+    else:
+        remote.send_key_command(tecla)
+
+
 async def _executar(acao: str, valor: str = "") -> str:
     acao = acao.strip().lower()
     valor = (valor or "").strip()
@@ -127,7 +137,7 @@ async def _executar(acao: str, valor: str = "") -> str:
             await _esperar_estado(remote)
             if remote.is_on is False:
                 return "A TV já está desligada."
-            remote.send_key_command("POWER")
+            await _tecla(remote, "POWER")
             await asyncio.sleep(0.5)
             return "Pedi à TV para desligar."
         if acao == "estado":
@@ -137,9 +147,9 @@ async def _executar(acao: str, valor: str = "") -> str:
             if not valor.isdigit() or len(valor) > 4:
                 raise TVErro("Diz-me o número do canal (ex.: 5).")
             for d in valor:
-                remote.send_key_command(f"KEYCODE_{d}")
+                await _tecla(remote, f"KEYCODE_{d}")
                 await asyncio.sleep(0.25)
-            remote.send_key_command("DPAD_CENTER")
+            await _tecla(remote, "DPAD_CENTER")
             await asyncio.sleep(0.3)
             return f"Canal {valor} pedido (se a TV tiver sintonizador/app de canais ativo)."
         if acao == "app":
@@ -153,18 +163,18 @@ async def _executar(acao: str, valor: str = "") -> str:
         if acao == "volume":
             if not valor.lstrip("+-").isdigit():
                 raise TVErro("Volume: usa +N, -N (passos).")
-            n = max(1, min(abs(int(valor)), 20))
+            n = max(1, min(abs(int(valor)), 100))
             tecla = "VOLUME_UP" if not valor.startswith("-") else "VOLUME_DOWN"
             for _ in range(n):
                 remote.send_key_command(tecla)
-                await asyncio.sleep(0.15)
+                await asyncio.sleep(0.08)
             return f"Volume {'+' if tecla == 'VOLUME_UP' else '-'}{n}."
         if acao in TECLAS:
             vezes = 1
             if valor.isdigit():
                 vezes = max(1, min(int(valor), 10))
             for _ in range(vezes):
-                remote.send_key_command(TECLAS[acao])
+                await _tecla(remote, TECLAS[acao])
                 await asyncio.sleep(0.15)
             await asyncio.sleep(0.3)
             return f"Feito ({acao} -> {TECLAS[acao]})."
@@ -176,7 +186,7 @@ async def _executar(acao: str, valor: str = "") -> str:
 def executar(acao: str, valor: str = "") -> str:
     """Executa uma ação na TV; devolve sempre texto (nunca levanta)."""
     try:
-        return asyncio.run(asyncio.wait_for(_executar(acao, valor), timeout=25))
+        return asyncio.run(asyncio.wait_for(_executar(acao, valor), timeout=40))
     except TVErro as e:
         return f"TV: {e}"
     except asyncio.TimeoutError:
