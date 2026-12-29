@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import threading
+import urllib.parse
 import unicodedata
 
 from dotenv import load_dotenv
@@ -71,7 +72,7 @@ def _entradas():
     return e
 
 
-ACOES = sorted(set(TECLAS) | {"ligar", "desligar", "canal", "app", "volume", "volume_para", "estado", "hdmi", "tv_aberta"})
+ACOES = sorted(set(TECLAS) | {"ligar", "desligar", "canal", "app", "volume", "volume_para", "estado", "hdmi", "escrever", "pesquisar_youtube"})
 
 
 class TVErro(Exception):
@@ -265,6 +266,24 @@ async def _executar(acao: str, valor: str = "") -> str:
                 remote.send_key_command(tecla)
                 await asyncio.sleep(0.08)
             return f"Volume {'+' if tecla == 'VOLUME_UP' else '-'}{n}."
+        if acao == "pesquisar_youtube":
+            termo = re.sub(r"[^\w .,'-]", "", valor, flags=re.UNICODE).strip()
+            if not termo:
+                raise TVErro("O que queres pesquisar no YouTube?")
+            remote.send_launch_app_command(
+                "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(termo))
+            await asyncio.sleep(0.5)
+            return f"A pesquisar '{termo}' no YouTube da TV."
+        if acao == "escrever":
+            termo = re.sub(r"[^\w .,'-]", "", valor, flags=re.UNICODE).strip()
+            if not termo:
+                raise TVErro("Diz o texto a escrever.")
+            if os.environ.get("TV_ADB", "").strip() == "1" and termo.isascii():
+                await asyncio.to_thread(_adb_cmd, "input text '" + termo.replace(" ", "%s") + "'")
+            else:
+                remote.send_text(termo)
+            await asyncio.sleep(0.3)
+            return f"Escrevi '{termo}' (precisa de haver um campo de texto selecionado na TV)."
         if acao == "hdmi":
             v = _norm(valor)
             n = _entradas().get(v, int(v) if v.isdigit() else 0)
@@ -312,7 +331,7 @@ def executar(acao: str, valor: str = "") -> str:
 def controlar_tv(acao: str, valor: str = "") -> str:
     """Controla a televisão da sala (Xiaomi Mi TV).
 
-    acao: ligar, desligar, hdmi (valor = 1 a 4 ou switch), enter (alternativa ao ok), estado, volume_para (valor = 0 a 100, volume absoluto), volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
+    acao: ligar, desligar, pesquisar_youtube (valor = o que pesquisar), escrever (valor = texto, para o campo de texto selecionado; NUNCA tentes escrever letra a letra com as setas), hdmi (valor = 1 a 4 ou switch), enter (alternativa ao ok), estado, volume_para (valor = 0 a 100, volume absoluto), volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
           canal (valor = número), canal_mais, canal_menos, app (valor = youtube, netflix, prime,
           disney, hbo, spotify, twitch, viki, crunchyroll), home, voltar, ok, cima, baixo, esquerda, direita,
           play_pausa, entrada, definicoes, info, guia.
@@ -333,8 +352,11 @@ _TV = re.compile(r"\b(tv|televisao|televisor|tele)\b")
 def interpretar(texto: str):
     """Texto -> (acao, valor) ou None. Só para pedidos curtos e inequívocos."""
     t = _norm(texto)
-    if not t or "?" in texto or len(t.split()) > 9:
+    if not t or "?" in texto or len(t.split()) > 12:
         return None
+    mp = re.search(r"\b(?:pesquisa|procura|pesquisar|procurar)\s+(.+?)\s+no youtube\b", t)
+    if mp and _TV.search(t):
+        return ("pesquisar_youtube", mp.group(1))
     mh = re.search(r"\bhdmi\s*([1-4])\b", t)
     if mh and _TV.search(t) or mh and re.search(r"\b(poe|muda|passa|entrada|source|fonte)\b", t):
         return ("hdmi", mh.group(1))

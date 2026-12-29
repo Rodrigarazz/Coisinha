@@ -92,6 +92,7 @@ config_chat = types.GenerateContentConfig(
         tv.controlar_tv,
     ],
     system_instruction=system_instruction,
+    automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=25),
 )
 
 chat = client.chats.create(model="gemini-3.5-flash-lite", config=config_chat)
@@ -186,8 +187,8 @@ def _tg_texto(texto: str) -> str:
     finally:
         if face_state._estado["estado"] == "pensa":
             set_face("normal")
-    gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha: {r.text}")
-    return r.text
+    gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha: {texto_de(r)}")
+    return texto_de(r)
 
 
 def _tg_estado() -> str:
@@ -236,9 +237,9 @@ try:
             print(f"[Coisinha] Erro: {e}")
             continue
 
-        print(f"Coisinha: {resposta.text}")
+        print(f"Coisinha: {texto_de(resposta)}")
         voz.dizer(resposta.text)
-        gravar_log_async(f"Tu: {msg} | Coisinha: {resposta.text}")
+        gravar_log_async(f"Tu: {msg} | Coisinha: {texto_de(resposta)}")
 finally:
     try:
         registar_na_drive("Sessão encerrada.")
