@@ -95,6 +95,21 @@ config_chat = types.GenerateContentConfig(
     automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=25),
 )
 
+def texto_de(r) -> str:
+    """Resposta em texto; se o modelo só fez chamadas e não escreveu nada, devolve um aviso em vez de None."""
+    try:
+        txt = getattr(r, "text", None)
+    except Exception:
+        txt = None
+    if not txt:
+        try:
+            partes = r.candidates[0].content.parts or []
+            txt = "".join(p.text for p in partes if getattr(p, "text", None))
+        except Exception:
+            txt = ""
+    return (txt or "").strip() or "Feito (não tive mais nada a dizer)."
+
+
 chat = client.chats.create(model="gemini-3.5-flash-lite", config=config_chat)
 
 face_state.hook_log = lambda msg: gravar_log_async(f"[Ferramenta] {msg}")
@@ -140,8 +155,8 @@ def processar_ecra(atraso_s: int, foco: str):
                     f"[Contexto visual ({foco})]: {resumo}\n"
                     "Responde de forma curta se houver algo pendente; senão confirma em 1 linha."
                 )
-            print(f"\n[Coisinha] {resp_ecra.text}")
-            voz.dizer(resp_ecra.text)
+            print(f"\n[Coisinha] {texto_de(resp_ecra)}")
+            voz.dizer(texto_de(resp_ecra))
         else:
             set_face("normal")
     except Exception:
