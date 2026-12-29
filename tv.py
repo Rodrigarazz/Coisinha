@@ -312,7 +312,11 @@ async def _executar(acao: str, valor: str = "") -> str:
                 raise TVErro("Pesquisa no Crunchyroll precisa de TV_ADB=1 e de um texto simples.")
             await asyncio.to_thread(
                 _adb_cmd, f"monkey -p {PACOTES['crunchyroll']} -c android.intent.category.LEANBACK_LAUNCHER 1")
-            await asyncio.sleep(7)
+            await asyncio.sleep(8)
+            if os.environ.get("TV_CRUNCHY_PERFIL", "1").strip() == "1":
+                for _ in range(5):      # ecrã de perfis: o teu é o mais à esquerda
+                    await _tecla(remote, "DPAD_LEFT"); await asyncio.sleep(0.25)
+                await _tecla(remote, "DPAD_CENTER"); await asyncio.sleep(5)
             for _ in range(5):          # até ao menu da esquerda
                 await _tecla(remote, "DPAD_LEFT"); await asyncio.sleep(0.2)
             for _ in range(8):          # até à lupa (topo)
