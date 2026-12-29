@@ -10,3 +10,6 @@ google-auth-httplib2
 certifi
 pyttsx3
 edge-tts
+androidtvremote2
+adb-shell
+pycryptodome

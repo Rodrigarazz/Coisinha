@@ -19,6 +19,7 @@ import telegram_bot
 import avisos
 import voz
 import visual_local
+import tv
 import emails
 import job_pipeline
 import pc_remoto
@@ -61,12 +62,16 @@ instrucoes_pc = (
     "Para ver o ecrã do PC principal usa ver_pc_principal, só quando o utilizador pedir explicitamente. "
     "Se for recusado por janela sensível ou pausa, explica e não insistas."
 )
+instrucoes_tv = (
+    "Para a televisão usa controlar_tv (ligar, desligar, volume, canal, apps, setas...). "
+    "Só mexes na TV quando o utilizador pedir. Diz o que a ferramenta devolveu, sem inventar sucesso."
+)
 instrucoes_data = (
     f"Data e hora de agora: {_DIAS[_agora.weekday()]}-feira, "
     f"{_agora:%d/%m/%Y %H:%M} (hora de Portugal). Usa-a para calcular idades e prazos."
 ).replace("sábado-feira", "sábado").replace("domingo-feira", "domingo")
 system_instruction = "\n\n".join(
-    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_email, instrucoes_pc, instrucoes_data) if p
+    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_email, instrucoes_pc, instrucoes_tv, instrucoes_data) if p
 )
 
 config_chat = types.GenerateContentConfig(
@@ -84,9 +89,26 @@ config_chat = types.GenerateContentConfig(
         job_pipeline.listar_candidaturas,
         job_pipeline.preparar_email_candidatura,
         pc_remoto.ver_pc_principal,
+        tv.controlar_tv,
     ],
     system_instruction=system_instruction,
+    automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=25),
 )
+
+def texto_de(r) -> str:
+    """Resposta em texto; se o modelo só fez chamadas e não escreveu nada, devolve um aviso em vez de None."""
+    try:
+        txt = getattr(r, "text", None)
+    except Exception:
+        txt = None
+    if not txt:
+        try:
+            partes = r.candidates[0].content.parts or []
+            txt = "".join(p.text for p in partes if getattr(p, "text", None))
+        except Exception:
+            txt = ""
+    return (txt or "").strip() or "Feito (não tive mais nada a dizer)."
+
 
 chat = client.chats.create(model="gemini-3.5-flash-lite", config=config_chat)
 
@@ -148,8 +170,8 @@ def processar_ecra(atraso_s: int, foco: str):
                     f"[Contexto visual ({foco})]: {resumo}\n"
                     "Responde de forma curta se houver algo pendente; senão confirma em 1 linha."
                 )
-            print(f"\n[Coisinha] {resp_ecra.text}")
-            voz.dizer(resp_ecra.text)
+            print(f"\n[Coisinha] {texto_de(resp_ecra)}")
+            voz.dizer(texto_de(resp_ecra))
         else:
             set_face("normal")
     except Exception:
@@ -184,7 +206,7 @@ def _aviso_tempo(ev: dict):
 
 
 def _tg_texto(texto: str) -> str:
-    local = visual_local.tentar(texto)
+    local = (visual_local.tentar(texto) or tv.tentar(texto))
     if local:
         gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha(local): {local}")
         return local
@@ -195,8 +217,8 @@ def _tg_texto(texto: str) -> str:
     finally:
         if face_state._estado["estado"] == "pensa":
             set_face("normal")
-    gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha: {r.text}")
-    return r.text
+    gravar_log_async(f"[Telegram] Tu: {texto} | Coisinha: {texto_de(r)}")
+    return texto_de(r)
 
 
 def _tg_estado() -> str:
@@ -229,7 +251,7 @@ try:
             processar_ecra(atraso, foco)
             continue
 
-        local = visual_local.tentar(msg)
+        local = (visual_local.tentar(msg) or tv.tentar(msg))
         if local:
             print(f"Coisinha: {local}")
             voz.dizer(local)
@@ -245,9 +267,9 @@ try:
             print(f"[Coisinha] Erro: {e}")
             continue
 
-        print(f"Coisinha: {resposta.text}")
-        voz.dizer(resposta.text)
-        gravar_log_async(f"Tu: {msg} | Coisinha: {resposta.text}")
+        print(f"Coisinha: {texto_de(resposta)}")
+        voz.dizer(texto_de(resposta))
+        gravar_log_async(f"Tu: {msg} | Coisinha: {texto_de(resposta)}")
 finally:
     try:
         registar_na_drive("Sessão encerrada.")
