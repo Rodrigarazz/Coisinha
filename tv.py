@@ -72,7 +72,7 @@ def _entradas():
     return e
 
 
-ACOES = sorted(set(TECLAS) | {"ligar", "desligar", "canal", "app", "volume", "volume_para", "estado", "hdmi", "escrever", "pesquisar_youtube"})
+ACOES = sorted(set(TECLAS) | {"ligar", "desligar", "canal", "app", "volume", "volume_para", "estado", "hdmi", "escrever", "pesquisar_youtube", "pesquisar_crunchyroll"})
 
 
 class TVErro(Exception):
@@ -286,12 +286,42 @@ async def _executar(acao: str, valor: str = "") -> str:
             return f"Escrevi '{termo}' (precisa de haver um campo de texto selecionado na TV)."
         if acao == "hdmi":
             v = _norm(valor)
-            n = _entradas().get(v, int(v) if v.isdigit() else 0)
-            if n not in (1, 2, 3, 4):
-                raise TVErro("Diz a entrada: hdmi 1 a 4 (ou switch).")
-            await _tecla(remote, f"KEYCODE_TV_INPUT_HDMI_{n}")
+            if v in ("tv", "televisao", "inicio"):
+                # menu "Fonte de entrada": Inicio(0) TV(1) HDMI1(2) HDMI2(3) HDMI3(4) AV(5)
+                descidas = 1 if v != "inicio" else 0
+                n = 0
+            else:
+                n = _entradas().get(v, int(v) if v.isdigit() else 0)
+                if n not in (1, 2, 3):
+                    raise TVErro("Esta TV tem HDMI 1, 2 e 3 (ou diz 'tv').")
+                descidas = n + 1
+            if os.environ.get("TV_HDMI_METODO", "menu").strip() == "direto" and n:
+                await _tecla(remote, f"KEYCODE_TV_INPUT_HDMI_{n}")
+            else:  # abre o menu de fontes e desce até à entrada (precisa de TV_ADB=1 para as setas)
+                await _tecla(remote, "KEYCODE_TV_INPUT")
+                await asyncio.sleep(1.5)
+                for _ in range(descidas):
+                    await _tecla(remote, "DPAD_DOWN")
+                    await asyncio.sleep(0.25)
+                await _tecla(remote, "DPAD_CENTER")
             await asyncio.sleep(0.5)
-            return f"Pedi a entrada HDMI {n} (se a TV não mudar, diz-me e tento outro método)."
+            return f"Entrada: {'TV' if not n else f'HDMI {n}'} pedida."
+        if acao == "pesquisar_crunchyroll":  # experimental
+            termo = re.sub(r"[^\w .,'-]", "", valor, flags=re.UNICODE).strip()
+            if not termo or not termo.isascii() or os.environ.get("TV_ADB", "").strip() != "1":
+                raise TVErro("Pesquisa no Crunchyroll precisa de TV_ADB=1 e de um texto simples.")
+            await asyncio.to_thread(
+                _adb_cmd, f"monkey -p {PACOTES['crunchyroll']} -c android.intent.category.LEANBACK_LAUNCHER 1")
+            await asyncio.sleep(7)
+            for _ in range(5):          # até ao menu da esquerda
+                await _tecla(remote, "DPAD_LEFT"); await asyncio.sleep(0.2)
+            for _ in range(8):          # até à lupa (topo)
+                await _tecla(remote, "DPAD_UP"); await asyncio.sleep(0.2)
+            await _tecla(remote, "DPAD_CENTER"); await asyncio.sleep(2)
+            await asyncio.to_thread(_adb_cmd, "input text '" + termo.replace(" ", "%s") + "'")
+            await asyncio.sleep(0.5)
+            await _tecla(remote, "ENTER")
+            return f"Pesquisei '{termo}' no Crunchyroll (experimental; confirma no ecrã)."
         if acao == "volume_para":
             if not valor.isdigit() or int(valor) > 100:
                 raise TVErro("Volume: diz um número de 0 a 100.")
@@ -331,7 +361,7 @@ def executar(acao: str, valor: str = "") -> str:
 def controlar_tv(acao: str, valor: str = "") -> str:
     """Controla a televisão da sala (Xiaomi Mi TV).
 
-    acao: ligar, desligar, pesquisar_youtube (valor = o que pesquisar), escrever (valor = texto, para o campo de texto selecionado; NUNCA tentes escrever letra a letra com as setas), hdmi (valor = 1 a 4 ou switch), enter (alternativa ao ok), estado, volume_para (valor = 0 a 100, volume absoluto), volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
+    acao: ligar, desligar, pesquisar_youtube (valor = o que pesquisar), escrever (valor = texto, para o campo de texto selecionado; NUNCA tentes escrever letra a letra com as setas), hdmi (valor = 1, 2, 3, switch ou tv), pesquisar_crunchyroll (valor = o que pesquisar), enter (alternativa ao ok), estado, volume_para (valor = 0 a 100, volume absoluto), volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
           canal (valor = número), canal_mais, canal_menos, app (valor = youtube, netflix, prime,
           disney, hbo, spotify, twitch, viki, crunchyroll), home, voltar, ok, cima, baixo, esquerda, direita,
           play_pausa, entrada, definicoes, info, guia.
@@ -357,7 +387,12 @@ def interpretar(texto: str):
     mp = re.search(r"\b(?:pesquisa|procura|pesquisar|procurar)\s+(.+?)\s+no youtube\b", t)
     if mp and _TV.search(t):
         return ("pesquisar_youtube", mp.group(1))
-    mh = re.search(r"\bhdmi\s*([1-4])\b", t)
+    mc = re.search(r"\b(?:pesquisa|procura|pesquisar|procurar)\s+(.+?)\s+no crunchyroll\b", t)
+    if mc and _TV.search(t):
+        return ("pesquisar_crunchyroll", mc.group(1))
+    if re.search(r"\b(poe|muda|passa)\b.*\btv\b.*\b(para|na|no)\b.*\b(televisao|canais|sintonizador)\b", t):
+        return ("hdmi", "tv")
+    mh = re.search(r"\bhdmi\s*([1-3])\b", t)
     if mh and _TV.search(t) or mh and re.search(r"\b(poe|muda|passa|entrada|source|fonte)\b", t):
         return ("hdmi", mh.group(1))
     if re.search(r"\b(poe|muda|passa|entrada|fonte)\b", t) and _TV.search(t):
