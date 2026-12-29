@@ -45,7 +45,7 @@ def ver_pc_principal(foco: str = "uma descrição geral do que está no ecrã", 
         return "Não consegui falar com o PC principal (está ligado, com o agente a correr e na mesma rede?)."
     from PIL import Image
     from ver_ecra import analisar
-    texto = analisar(Image.open(io.BytesIO(dados)).convert("RGB"), foco)
+    texto = analisar(Image.open(io.BytesIO(dados)).convert("RGB"), foco, mostrar=False)
     if not texto:
         return "Captura feita com sucesso, mas não vi nada de útil no ecrã."
     # identifica o resultado, para o modelo nunca confundir o conteúdo do ecrã com um erro desta ferramenta

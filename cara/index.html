@@ -628,8 +628,6 @@ async function pollLive(){
     if (est === 'normal'){
       const k = chaveRoupa(roupa);
       if (k) est = k;
-      else if (amb === 'sol') est = 'oculos_sol';
-      else if (amb === 'neve') est = 'gorro';
     }
     if (est !== estadoAtual) aplicarEstadoHUD(est, `live: ${e.estado}`);
     $('lbl-mode').textContent = 'LIVE';

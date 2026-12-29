@@ -92,6 +92,21 @@ chat = client.chats.create(model="gemini-3.5-flash-lite", config=config_chat)
 
 face_state.hook_log = lambda msg: gravar_log_async(f"[Ferramenta] {msg}")
 
+def enviar_ao_gemini(*args, **kwargs):
+    """chat.send_message com 3 tentativas quando o Gemini está sobrecarregado (503/500)."""
+    esperas = (2, 5, 10)
+    for i in range(len(esperas) + 1):
+        try:
+            return chat.send_message(*args, **kwargs)
+        except Exception as e:
+            s = str(e)
+            transitorio = any(k in s for k in ("503", "UNAVAILABLE", "500 INTERNAL"))
+            if not transitorio or i == len(esperas):
+                raise
+            print(f"[Coisinha] Gemini ocupado, tento outra vez em {esperas[i]}s...")
+            time.sleep(esperas[i])
+
+
 lock_chat = threading.Lock()  # a consola, o F8 e o Telegram partilham a mesma conversa
 pedidos_ecra = queue.Queue()
 lock_ecra = threading.Lock()
@@ -129,7 +144,7 @@ def processar_ecra(atraso_s: int, foco: str):
             gravar_log_async(f"[ECRÃ | {foco}] {resumo}")
             set_face("pensa")
             with lock_chat:
-                resp_ecra = chat.send_message(
+                resp_ecra = enviar_ao_gemini(
                     f"[Contexto visual ({foco})]: {resumo}\n"
                     "Responde de forma curta se houver algo pendente; senão confirma em 1 linha."
                 )
@@ -176,7 +191,7 @@ def _tg_texto(texto: str) -> str:
     set_face("pensa", 30)
     try:
         with lock_chat:
-            r = chat.send_message(texto)
+            r = enviar_ao_gemini(texto)
     finally:
         if face_state._estado["estado"] == "pensa":
             set_face("normal")
@@ -224,7 +239,7 @@ try:
         set_face("pensa")
         try:
             with lock_chat:
-                resposta = chat.send_message(msg)
+                resposta = enviar_ao_gemini(msg)
         except Exception as e:
             set_face("erro", 4)
             print(f"[Coisinha] Erro: {e}")

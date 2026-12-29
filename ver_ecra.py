@@ -25,7 +25,7 @@ def ver_ecra(foco: str = "a pergunta ou erro principal visível", atraso_s: int 
     return analisar(img, foco, t0)
 
 
-def analisar(img, foco: str, t0: float | None = None) -> str:
+def analisar(img, foco: str, t0: float | None = None, mostrar: bool = True) -> str:
     """Manda uma imagem ao Gemini e devolve a resposta curta (usado pelo PC local e pelo remoto)."""
     t0 = t0 or time.perf_counter()
     img.thumbnail((1280, 720))
@@ -42,9 +42,11 @@ def analisar(img, foco: str, t0: float | None = None) -> str:
         contents=[img, prompt],
     ):
         if chunk.text:
-            print(chunk.text, end="", flush=True)
+            if mostrar:
+                print(chunk.text, end="", flush=True)
             partes.append(chunk.text)
 
     texto = "".join(partes).strip()
-    print(f"\n[Coisinha] {time.perf_counter() - t0:.1f}s")
+    if mostrar:
+        print(f"\n[Coisinha] {time.perf_counter() - t0:.1f}s")
     return texto
