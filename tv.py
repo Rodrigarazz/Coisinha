@@ -319,8 +319,9 @@ async def _executar(acao: str, valor: str = "") -> str:
                 await _tecla(remote, "DPAD_CENTER"); await asyncio.sleep(5)
             for _ in range(5):          # até ao menu da esquerda
                 await _tecla(remote, "DPAD_LEFT"); await asyncio.sleep(0.2)
-            for _ in range(8):          # até à lupa (topo)
+            for _ in range(8):          # até ao topo do menu (o avatar da conta)
                 await _tecla(remote, "DPAD_UP"); await asyncio.sleep(0.2)
+            await _tecla(remote, "DPAD_DOWN"); await asyncio.sleep(0.3)   # a lupa fica logo abaixo do avatar
             await _tecla(remote, "DPAD_CENTER"); await asyncio.sleep(2)
             await asyncio.to_thread(_adb_cmd, "input text '" + termo.replace(" ", "%s") + "'")
             await asyncio.sleep(0.5)
