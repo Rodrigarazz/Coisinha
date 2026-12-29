@@ -37,6 +37,8 @@ APPS = {
     "spotify": "market://launch?id=com.spotify.tv.android",
     "twitch": "market://launch?id=tv.twitch.android.app",
     "viki": "market://launch?id=com.viki.android",
+    "crunchyroll": "market://launch?id=com.crunchyroll.crunchyroid",
+    "crunchy": "market://launch?id=com.crunchyroll.crunchyroid",
 }
 
 # Ação -> tecla
@@ -48,7 +50,28 @@ TECLAS = {
     "play_pausa": "MEDIA_PLAY_PAUSE", "entrada": "TV_INPUT", "definicoes": "SETTINGS",
     "info": "INFO", "guia": "GUIDE",
 }
-ACOES = sorted(set(TECLAS) | {"ligar", "desligar", "canal", "app", "volume", "volume_para", "estado"})
+# Pacotes Android (abrir por ADB é mais fiável que por link)
+PACOTES = {
+    "youtube": "com.google.android.youtube.tv", "netflix": "com.netflix.ninja",
+    "prime": "com.amazon.amazonvideo.livingroom", "prime video": "com.amazon.amazonvideo.livingroom",
+    "disney": "com.disney.disneyplus", "disney+": "com.disney.disneyplus", "disney plus": "com.disney.disneyplus",
+    "spotify": "com.spotify.tv.android", "twitch": "tv.twitch.android.app", "viki": "com.viki.android",
+    "crunchyroll": "com.crunchyroll.crunchyroid", "crunchy": "com.crunchyroll.crunchyroid",
+    "hbo": "com.wbd.stream", "max": "com.wbd.stream", "hbo max": "com.wbd.stream",
+}
+
+# Entradas: nomes falados -> HDMI. Podes mudar com TV_ENTRADAS="switch=2,ps5=3" no .env
+def _entradas():
+    e = {"switch": 2, "nintendo": 2}
+    for par in os.environ.get("TV_ENTRADAS", "").split(","):
+        if "=" in par:
+            k, v = par.split("=", 1)
+            if v.strip().isdigit():
+                e[_norm(k)] = int(v)
+    return e
+
+
+ACOES = sorted(set(TECLAS) | {"ligar", "desligar", "canal", "app", "volume", "volume_para", "estado", "hdmi", "tv_aberta"})
 
 
 class TVErro(Exception):
@@ -127,15 +150,19 @@ def _adb_ligar():
 
 
 def _adb_enviar(tecla: str):
-    """Tecla por ADB (TV_ADB=1). Mantém a ligação aberta entre comandos (menos pedidos de confirmação)."""
-    global _adb_dev
     nome = tecla if tecla.startswith("KEYCODE_") else f"KEYCODE_{tecla}"
+    _adb_cmd(f"input keyevent {nome}")
+
+
+def _adb_cmd(comando: str):
+    """Comando shell por ADB (TV_ADB=1). Mantém a ligação aberta entre comandos (menos pedidos de confirmação)."""
+    global _adb_dev
     with _adb_lock:
         for tentativa in (1, 2):
             if _adb_dev is None:
                 _adb_dev = _adb_ligar()
             try:
-                _adb_dev.shell(f"input keyevent {nome}")
+                _adb_dev.shell(comando)
                 return
             except Exception:
                 try:
@@ -220,6 +247,10 @@ async def _executar(acao: str, valor: str = "") -> str:
         if acao == "app":
             chave = _norm(valor)
             link = APPS.get(chave)
+            if link and os.environ.get("TV_ADB", "").strip() == "1" and chave in PACOTES:
+                await asyncio.to_thread(
+                    _adb_cmd, f"monkey -p {PACOTES[chave]} -c android.intent.category.LEANBACK_LAUNCHER 1")
+                return f"A abrir {valor} na TV."
             if not link:
                 raise TVErro(f"Não conheço a app '{valor}'. Conheço: {', '.join(sorted(APPS))}.")
             remote.send_launch_app_command(link)
@@ -234,6 +265,14 @@ async def _executar(acao: str, valor: str = "") -> str:
                 remote.send_key_command(tecla)
                 await asyncio.sleep(0.08)
             return f"Volume {'+' if tecla == 'VOLUME_UP' else '-'}{n}."
+        if acao == "hdmi":
+            v = _norm(valor)
+            n = _entradas().get(v, int(v) if v.isdigit() else 0)
+            if n not in (1, 2, 3, 4):
+                raise TVErro("Diz a entrada: hdmi 1 a 4 (ou switch).")
+            await _tecla(remote, f"KEYCODE_TV_INPUT_HDMI_{n}")
+            await asyncio.sleep(0.5)
+            return f"Pedi a entrada HDMI {n} (se a TV não mudar, diz-me e tento outro método)."
         if acao == "volume_para":
             if not valor.isdigit() or int(valor) > 100:
                 raise TVErro("Volume: diz um número de 0 a 100.")
@@ -273,9 +312,9 @@ def executar(acao: str, valor: str = "") -> str:
 def controlar_tv(acao: str, valor: str = "") -> str:
     """Controla a televisão da sala (Xiaomi Mi TV).
 
-    acao: ligar, desligar, enter (alternativa ao ok), estado, volume_para (valor = 0 a 100, volume absoluto), volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
+    acao: ligar, desligar, hdmi (valor = 1 a 4 ou switch), enter (alternativa ao ok), estado, volume_para (valor = 0 a 100, volume absoluto), volume (valor "+3" ou "-5"), volume_mais, volume_menos, mute,
           canal (valor = número), canal_mais, canal_menos, app (valor = youtube, netflix, prime,
-          disney, hbo, spotify, twitch, viki), home, voltar, ok, cima, baixo, esquerda, direita,
+          disney, hbo, spotify, twitch, viki, crunchyroll), home, voltar, ok, cima, baixo, esquerda, direita,
           play_pausa, entrada, definicoes, info, guia.
     Usa só quando o utilizador pedir para mexer na TV."""
     return executar(acao, valor)
@@ -296,6 +335,13 @@ def interpretar(texto: str):
     t = _norm(texto)
     if not t or "?" in texto or len(t.split()) > 9:
         return None
+    mh = re.search(r"\bhdmi\s*([1-4])\b", t)
+    if mh and _TV.search(t) or mh and re.search(r"\b(poe|muda|passa|entrada|source|fonte)\b", t):
+        return ("hdmi", mh.group(1))
+    if re.search(r"\b(poe|muda|passa|entrada|fonte)\b", t) and _TV.search(t):
+        for nome, n in _entradas().items():
+            if re.search(rf"\b{re.escape(nome)}\b", t):
+                return ("hdmi", str(n))
     m = re.search(r"\bcanal\s+(\d{1,4})\b", t)
     if m and not re.search(r"\b(depois|daqui|segundos|minutos)\b", t):
         return ("canal", m.group(1))
