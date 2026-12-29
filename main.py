@@ -268,7 +268,7 @@ try:
             continue
 
         print(f"Coisinha: {texto_de(resposta)}")
-        voz.dizer(resposta.text)
+        voz.dizer(texto_de(resposta))
         gravar_log_async(f"Tu: {msg} | Coisinha: {texto_de(resposta)}")
 finally:
     try:
