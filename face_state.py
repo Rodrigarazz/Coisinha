@@ -28,7 +28,14 @@ def _reg(msg: str):
 
 ROUPAS = ["gorro", "oculos_professor", "oculos_sol"]
 AMBIENTES = ["chuva", "neve", "sol", "noite"]
-_look = {"roupa": [], "ambiente": ""}
+CENAS = ["impressora", "email", "estudo", "mecanica"]
+_look = {"roupa": [], "ambiente": "", "cena": ""}
+
+
+def set_cena(cena: str = ""):
+    """Cena do HUD v2 (hud2.html). "" = voltar à cara."""
+    _look["cena"] = cena if cena in CENAS else ""
+
 EXPRESSOES = [
     "normal", "ouvir", "pensa", "ver", "foco", "erro", "feito", "dormir", "musica", "alerta",
     "confuso", "falar", "sorriso", "oculos", "orgulho", "bocejo", "pisca", "surpresa",
