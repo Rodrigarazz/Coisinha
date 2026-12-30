@@ -65,6 +65,22 @@ def tentar(texto: str):
     t = _norm(texto)
     if not t or len(t.split()) > 9 or _NAO_LOCAL.search(t):
         return None
+    if re.search(r"\b(volta|voltar|sai|fecha)\b.*\b(cara|cena|ecra)\b|\bcara normal\b", t):
+        face_state.set_cena("")
+        return "Voltei à cara."
+    if re.search(r"\btenho (um|uma) (trabalho|teste|exame|ficha|apresentacao)\b", t):
+        face_state.set_look(["oculos_professor"], None)
+        face_state.set_cena("estudo")
+        return "Modo estudo ligado. Diz-me o que tens de fazer e organizamos."
+    cenas = [("impressora|impressao", "impressora", "A mostrar a impressora (ainda sem a Bambu ligada, é só o ecrã)."),
+             ("email|e-mail|caixa de entrada|linkedin", "email", "A mostrar a caixa de entrada (ainda sem leitura de e-mail ligada, é só o ecrã)."),
+             ("mecanica|oficina", "mecanica", "A mostrar a mecânica."),
+             ("modo estudo", "estudo", "Modo estudo ligado.")]
+    if re.search(r"\b(mostra|abre|poe|vai para|como esta|ve)\b", t):
+        for padrao, nome, resp in cenas:
+            if re.search(rf"\b({padrao})\b", t):
+                face_state.set_cena(nome)
+                return resp
     tirar = bool(_TIRAR.search(t))
     if tirar and re.search(r"\btudo\b", t):
         face_state.set_look([], "")
