@@ -155,7 +155,7 @@ function anim(dur, desenhar, meio, fim){
 const suave = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
 
 function transFio(meio, fim){            // fios de filamento descem do topo e enchem o ecrã
-  const N = 26, cores = ['#ef4444','#b91c1c','#7f1d1d','#dc2626','#450a0a'];
+  const N = 26, cores = ['#fb923c','#38bdf8','#34d399','#f472b6','#fbbf24'];
   const fios = Array.from({length:N}, (_, i) => ({x:(i + .5) / N, atraso:Math.random() * .25, amp:8 + Math.random() * 18, f:2 + Math.random() * 3, cor:cores[i % cores.length], e:7 + Math.random() * 5}));
   anim(1500, (ctx, w, h, p) => {
     fios.forEach(f => {
@@ -187,7 +187,7 @@ function transAviao(meio, fim){          // avião de papel cresce até encher o
     ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.moveTo(-30, 8); ctx.lineTo(40, 0); ctx.lineTo(-30, -8); ctx.lineTo(-18, 0); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#cbd5e1'; ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(40, 0); ctx.lineTo(-30, 8); ctx.closePath(); ctx.fill();
     ctx.restore();
-    if (p > .45){ ctx.fillStyle = `rgba(8,4,5,${Math.min(1, (p - .45) / .15) * (1 - sair)})`; ctx.fillRect(0, 0, w, h); }
+    if (p > .45){ ctx.fillStyle = `rgba(248,250,252,${Math.min(1, (p - .45) / .15) * (1 - sair)})`; ctx.fillRect(0, 0, w, h); }
   }, meio, fim);
 }
 
@@ -197,7 +197,7 @@ function transLivro(meio, fim){          // cortina de páginas
     for (let i = 0; i < n; i++){
       const a = Math.min(1, Math.max(0, p * 1.5 - i * .08)), b = Math.min(1, Math.max(0, (p - .5) * 2 - i * .05));
       const x0 = w * b, x1 = w * a;
-      if (x1 > x0){ ctx.fillStyle = i % 2 ? '#14080a' : '#220c10'; ctx.fillRect(x0, 0, x1 - x0, h); ctx.fillStyle = '#ef4444'; ctx.fillRect(x1 - 3, 0, 3, h); }
+      if (x1 > x0){ ctx.fillStyle = i % 2 ? '#e2e8f0' : '#cbd5e1'; ctx.fillRect(x0, 0, x1 - x0, h); }
     }
   }, meio, fim);
 }
@@ -211,12 +211,12 @@ function engrenagemCanvas(ctx, cx, cy, r, dentes, rot){
   }
   ctx.closePath();
   const g = ctx.createRadialGradient(cx, cy, r * .2, cx, cy, r);
-  g.addColorStop(0, '#2a1114'); g.addColorStop(1, '#0c0507');
+  g.addColorStop(0, '#3b4350'); g.addColorStop(1, '#10141a');
   ctx.fillStyle = g; ctx.fill();
-  ctx.lineWidth = Math.max(2, r * .03); ctx.strokeStyle = '#ef4444'; ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 14; ctx.stroke();
+  ctx.lineWidth = Math.max(2, r * .03); ctx.strokeStyle = '#94a3b8'; ctx.shadowColor = '#e2e8f0'; ctx.shadowBlur = 8; ctx.stroke();
   ctx.shadowBlur = 0;
-  ctx.beginPath(); ctx.arc(cx, cy, r * .3, 0, 7); ctx.strokeStyle = '#7f1d1d'; ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx, cy, r * .08, 0, 7); ctx.fillStyle = '#ef4444'; ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, cy, r * .3, 0, 7); ctx.strokeStyle = '#64748b'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r * .08, 0, 7); ctx.fillStyle = '#cbd5e1'; ctx.fill();
 }
 function transEngrenagens(meio, fim){     // engrenagens pretas/vermelhas giram e tapam tudo; depois abrem
   anim(1500, (ctx, w, h, p) => {
@@ -233,6 +233,31 @@ function transEngrenagens(meio, fim){     // engrenagens pretas/vermelhas giram 
   }, meio, fim);
 }
 
+/* ---------- transições em vídeo (Gemini/Veo), com reserva em código ---------- */
+const VIDEO = {   // t = segundo em que o ecrã está todo tapado (aí troca-se a cena)
+  mecanica:  {f:'Transicoes/cena_mecanica.mp4',   t:2.14},
+  impressora:{f:'Transicoes/cena_impressora.mp4', t:2.31},
+  email:     {f:'Transicoes/cena_email.mp4',      t:1.87},
+  estudo:    {f:'Transicoes/cena_estudo.mp4',     t:2.25},
+};
+function transVideo(nome, codigo, meio, fim){
+  const cfg = VIDEO[nome];
+  if (!cfg) return codigo(meio, fim);
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = cfg.f + '?v=1';
+  v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:30;pointer-events:none;opacity:0;transition:opacity .25s;background:#000';
+  let estado = 0, meioFeito = false, timer = 0;                 // 0 a arrancar, 1 a tocar, 2 acabou/falhou
+  const falhar = () => { if (estado) return; estado = 2; clearTimeout(timer); v.remove(); codigo(meio, fim); };
+  const fazMeio = () => { if (!meioFeito){ meioFeito = true; meio(); } };
+  v.onerror = falhar;
+  timer = setTimeout(falhar, 3000);
+  v.onplaying = () => { if (estado) return; estado = 1; clearTimeout(timer); v.style.opacity = '1'; };
+  v.ontimeupdate = () => { if (v.currentTime >= cfg.t) fazMeio(); };
+  v.onended = () => { fazMeio(); v.style.opacity = '0'; setTimeout(() => { v.remove(); fim(); }, 280); };
+  stage.appendChild(v);
+  const pr = v.play(); if (pr && pr.catch) pr.catch(falhar);
+}
+
 const TRANS = {fio:transFio, aviao:transAviao, livro:transLivro, engrenagens:transEngrenagens};
 
 /* ---------- navegação ---------- */
@@ -247,7 +272,7 @@ function irParaCena(nome){
     else { ov.style.opacity = '0'; ov.style.display = 'none'; ov.replaceChildren(); }
     atual = nome;
   };
-  (TRANS[t] || transLivro)(trocar, () => {
+  transVideo(nome || atual, TRANS[t] || transLivro, trocar, () => {
     ocupado = false;
     if (pendente !== null){ const p = pendente; pendente = null; irParaCena(p); }
   });
