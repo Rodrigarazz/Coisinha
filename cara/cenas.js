@@ -131,6 +131,25 @@ function montarCena(nome){
   const b = cartao(c.titulo, info);
   b.style.cssText += ';position:absolute;left:28px;bottom:26px;z-index:3';
   ov.appendChild(b);
+  if (nome === 'impressora') ligarImpressora(b, ov);
+}
+
+/* estado real da Bambu (só leitura): atualiza o cartão enquanto a cena estiver aberta */
+function ligarImpressora(card, ov){
+  const linhas = card.querySelectorAll('div');           // [0] título, resto = texto
+  const escrever = (a, b) => { linhas[1].textContent = a; linhas[2].textContent = b || ''; };
+  const ler = async () => {
+    if (!ov.isConnected) { clearInterval(t); return; }
+    try {
+      const d = await (await fetch('/api/impressora', {cache:'no-store'})).json();
+      if (!d.ok) { escrever('Sem dados da Bambu', d.motivo || ''); return; }
+      const prog = (d.progresso != null && /imprimir|pausa|preparar/.test(d.estado)) ? ` · ${d.progresso}%` : '';
+      escrever(`Impressora ${d.estado}${prog}`,
+        [d.ficheiro, d.restante_min != null && prog ? `faltam ~${d.restante_min} min` : '',
+         d.bico != null ? `bico ${Math.round(d.bico)}°  mesa ${Math.round(d.mesa)}°` : ''].filter(Boolean).join(' · '));
+    } catch (e) { escrever('Sem ligação ao Coisinha', ''); }
+  };
+  const t = setInterval(ler, 4000); ler();
 }
 
 /* ---------- transições (canvas) ---------- */

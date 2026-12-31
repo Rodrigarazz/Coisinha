@@ -20,6 +20,7 @@ import avisos
 import voz
 import visual_local
 import tv
+import bambu
 import emails
 import job_pipeline
 import pc_remoto
@@ -66,12 +67,16 @@ instrucoes_tv = (
     "Para a televisão usa controlar_tv (ligar, desligar, volume, canal, apps, setas...). "
     "Só mexes na TV quando o utilizador pedir. Diz o que a ferramenta devolveu, sem inventar sucesso."
 )
+instrucoes_bambu = (
+    "Para a impressora 3D (Bambu P1S do utilizador) usa estado_impressora; só lê o estado, nunca inicia nem cancela impressões. "
+    "Se a ferramenta disser que não conseguiu ler, repete isso sem inventar."
+)
 instrucoes_data = (
     f"Data e hora de agora: {_DIAS[_agora.weekday()]}-feira, "
     f"{_agora:%d/%m/%Y %H:%M} (hora de Portugal). Usa-a para calcular idades e prazos."
 ).replace("sábado-feira", "sábado").replace("domingo-feira", "domingo")
 system_instruction = "\n\n".join(
-    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_email, instrucoes_pc, instrucoes_tv, instrucoes_data) if p
+    p for p in (regras_txt, instrucoes_docs, instrucoes_cara, instrucoes_tempo, instrucoes_email, instrucoes_pc, instrucoes_tv, instrucoes_bambu, instrucoes_data) if p
 )
 
 config_chat = types.GenerateContentConfig(
@@ -90,6 +95,7 @@ config_chat = types.GenerateContentConfig(
         job_pipeline.preparar_email_candidatura,
         pc_remoto.ver_pc_principal,
         tv.controlar_tv,
+        bambu.estado_impressora,
     ],
     system_instruction=system_instruction,
     automatic_function_calling=types.AutomaticFunctionCallingConfig(maximum_remote_calls=25),
