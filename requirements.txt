@@ -13,3 +13,4 @@ edge-tts
 androidtvremote2
 adb-shell
 pycryptodome
+paho-mqtt

@@ -277,6 +277,9 @@ class _H(SimpleHTTPRequestHandler):
             p = self.path.split("?")[0]
             if p == "/estado":
                 self._json(_atual())
+            elif p == "/api/impressora":
+                import bambu
+                self._json(bambu.dados())
             elif p == "/api/temporizadores":
                 self._json(temporizadores.vista_lista())
             elif p == "/api/eventos":
